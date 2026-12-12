@@ -4,7 +4,7 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, factory((global.UI = global.UI || {}), global.UI,global.fQuery));
 })(this, function(exports, _fr0st_ui, _fr0st_query) {
 Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-//#region \0rolldown/runtime.js
+// \0rolldown/runtime.js
 	var __create = Object.create;
 	var __defProp = Object.defineProperty;
 	var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -13,12 +13,12 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 	var __hasOwnProp = Object.prototype.hasOwnProperty;
 	var __copyProps = (to, from, except, desc) => {
 		if (from && typeof from === "object" || typeof from === "function") {
-			for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
-				key = keys[i];
+			for (let key of __getOwnPropNames(from)) {
 				if (!__hasOwnProp.call(to, key) && key !== except) {
+					desc = __getOwnPropDesc(from, key);
 					__defProp(to, key, {
-						get: ((k) => from[k]).bind(null, key),
-						enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+						get: desc && desc.get && !desc.configurable ? desc.get : () => from[key],
+						enumerable: !desc || desc.enumerable
 					});
 				}
 			}
@@ -30,10 +30,9 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 		enumerable: true
 	}) : target, mod));
 
-//#endregion
 _fr0st_query = __toESM(_fr0st_query, 1);
 
-//#region src/js/helpers.js
+// src/js/helpers.js
 /** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 	/**
 	* Copies public item data without exposing internal DOM nodes.
@@ -103,8 +102,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 	}
 
-//#endregion
-//#region src/js/select-menu.js
+// src/js/select-menu.js
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 	var window = _fr0st_query.default.getWindow();
 	var ariaAttributes = [
@@ -1277,12 +1275,10 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 	};
 
-//#endregion
-//#region src/js/index.js
+// src/js/index.js
 	(0, _fr0st_ui.initComponent)("selectmenu", SelectMenu);
 	var js_default = SelectMenu;
 
-//#endregion
 exports.SelectMenu = js_default;
 });
 //# sourceMappingURL=frost-ui-selectmenu.js.map

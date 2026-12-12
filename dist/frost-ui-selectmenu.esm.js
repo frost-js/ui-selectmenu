@@ -1,7 +1,7 @@
 import { BaseComponent, Popper, generateId, initComponent, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
-//#region src/js/helpers.js
+// src/js/helpers.js
 /** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 /**
 * Copies public item data without exposing internal DOM nodes.
@@ -71,8 +71,7 @@ function normalizeText(value) {
 	return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-//#endregion
-//#region src/js/select-menu.js
+// src/js/select-menu.js
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 var window = $.getWindow();
 var ariaAttributes = [
@@ -1245,11 +1244,9 @@ var SelectMenu = class extends BaseComponent {
 	}
 };
 
-//#endregion
-//#region src/js/index.js
+// src/js/index.js
 initComponent("selectmenu", SelectMenu);
 var js_default = SelectMenu;
 
-//#endregion
 export { js_default as default };
 //# sourceMappingURL=frost-ui-selectmenu.esm.js.map
