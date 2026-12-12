@@ -554,7 +554,7 @@ test.describe('SelectMenu forms', () => {
             for (const listenerOrder of ['before', 'after']) {
                 test(`retains an accepted reset when a later reset is canceled (multiple=${multiple}, listener=${listenerOrder})`, async ({ page }) => {
                     await page.clock.install({ time: 0 });
-                    await page.clock.pauseAt(1000);
+                    await page.clock.pauseAt(60000);
                     await page.evaluate(({ multiple, listenerOrder }) => {
                         const form = $.findOne('#form');
                         const node = $.findOne('#select');
@@ -651,4 +651,48 @@ test.describe('SelectMenu forms', () => {
             await expect(page.locator('.selectmenu-toggle')).toHaveCount(0);
         });
     });
+});
+
+test.describe('SelectMenu form ownership', () => {
+    for (const placement of ['inside', 'outside']) {
+        test(`keeps the value and validity in sync ${placement} the owning form`, async ({ page }) => {
+            const instance = await page.evaluateHandle((placement) => {
+                $.setHtml(document.body,
+                    '<form id="owner"><label for="field">Fruit</label>' +
+                    '<select id="field" name="fruit" required>' +
+                    '<option value="">Choose</option><option value="b">Banana</option></select>' +
+                    '<button type="reset">Reset</button></form>',
+                );
+
+                const field = $.findOne('#field');
+                if (placement === 'outside') {
+                    field.setAttribute('form', 'owner');
+                    document.body.append(field);
+                }
+
+                return UI.SelectMenu.init(field);
+            }, placement);
+
+            const readState = () => instance.evaluate((control) => {
+                const form = $.findOne('#owner');
+                return {
+                    value: control.getValue(),
+                    submitted: new FormData(form).get('fruit'),
+                    valid: form.checkValidity(),
+                };
+            });
+
+            const initial = { value: '', submitted: '', valid: false };
+            expect(await readState()).toEqual(initial);
+
+            const fruit = page.getByRole('combobox', { name: 'Fruit' });
+            await fruit.press('ArrowDown');
+            await page.getByRole('option', { name: 'Banana' }).click();
+            await expect(fruit).toHaveText('Banana');
+
+            await expect.poll(readState).toEqual({ value: 'b', submitted: 'b', valid: true });
+            await page.getByRole('button', { name: 'Reset' }).click();
+            await expect.poll(readState).toEqual(initial);
+        });
+    }
 });
