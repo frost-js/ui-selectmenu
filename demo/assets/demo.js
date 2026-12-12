@@ -71,37 +71,41 @@ $.ready(() => {
         text: `City ${String(index + 1).padStart(2, '0')}`,
     }));
 
-    /**
-     * Simulates a cancellable service with search, pagination, and value resolution.
-     * @param {object} request The SelectMenu search or value request.
-     * @returns {Promise} A delayed result with an optional cancel method.
-     */
-    const getResults = (request) => {
-        let timer;
-        const pending = new Promise((resolve, reject) => {
-            timer = setTimeout((_) => {
-                if ('value' in request) {
-                    const values = [request.value].flat().map(String);
-                    resolve({ results: remoteCities.filter((item) => values.includes(item.value)) });
-                    return;
-                }
+    const waitForNetwork = (duration, signal) => new Promise((resolve, reject) => {
+        const onAbort = () => {
+            globalThis.clearTimeout(timeout);
+            reject(signal.reason || new DOMException('The request was aborted.', 'AbortError'));
+        };
+        const timeout = globalThis.setTimeout(() => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+        }, duration);
 
-                const term = (request.term || '').toLowerCase();
-                if (term === 'error') {
-                    reject(new Error('Demo search failure'));
-                    return;
-                }
+        if (signal.aborted) {
+            onAbort();
+        } else {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+    });
 
-                const results = remoteCities.filter((item) => item.text.toLowerCase().includes(term));
-                const offset = request.offset || 0;
-                resolve({
-                    results: results.slice(offset, offset + 10),
-                    showMore: offset + 10 < results.length,
-                });
-            }, 500);
-        });
-        pending.cancel = () => clearTimeout(timer);
-        return pending;
+    // Simulate an abortable service using local sample data.
+    const getResults = async ({ offset, signal, term = '', value }) => {
+        await waitForNetwork(500, signal);
+
+        if (value !== undefined) {
+            const values = [value].flat().map(String);
+            return { results: remoteCities.filter((item) => values.includes(item.value)) };
+        }
+
+        if (term.toLowerCase() === 'error') {
+            throw new Error('Demo search failure');
+        }
+
+        const matches = remoteCities.filter((item) => item.text.toLowerCase().includes(term.toLowerCase()));
+        return {
+            results: matches.slice(offset, offset + 10),
+            showMore: offset + 10 < matches.length,
+        };
     };
 
     // Initialize custom examples before the shared selector; init reuses existing instances.

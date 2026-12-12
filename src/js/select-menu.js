@@ -33,6 +33,7 @@ const ariaAttributes = [
 /**
  * @typedef {object} SelectMenuRequest
  * @property {number} [offset] The number of previously loaded top-level results.
+ * @property {AbortSignal} signal Aborted when the request becomes stale.
  * @property {string} [term] The search term, omitted when empty.
  * @property {SelectMenuValue|SelectMenuValue[]} [value] Values to resolve instead of searching.
  */
@@ -58,7 +59,7 @@ const ariaAttributes = [
 
 /**
  * @callback SelectMenuGetResultsCallback
- * @param {SelectMenuRequest} request The search or value request.
+ * @param {Omit<SelectMenuRequest, 'signal'>} request The search or value request.
  * @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
  */
 
@@ -195,6 +196,7 @@ export default class SelectMenu extends BaseComponent {
     #ariaHidden;
     #container = null;
     #data = [];
+    #disposing = false;
     #focusedItem = null;
     #form = null;
     #generatedOptions = new WeakSet();
@@ -309,13 +311,15 @@ export default class SelectMenu extends BaseComponent {
 
     /** @inheritdoc */
     dispose() {
-        if (!this.node) {
+        if (!this.node || this.#disposing) {
             return;
         }
 
+        this.#disposing = true;
         this.#transitionId++;
         this.#cancelSearch();
         this.#cancelValueRequest();
+
         for (const timer of this.#resetTimers) {
             window.clearTimeout(timer);
         }
@@ -411,7 +415,10 @@ export default class SelectMenu extends BaseComponent {
         this.#open = false;
         this.#refreshFocus();
 
-        this.#cancelSearch();
+        if (!this.#cancelSearch()) {
+            return;
+        }
+
         this.#scrollHandler.cancel();
 
         $.setValue(this.#searchInput, '');
@@ -531,36 +538,48 @@ export default class SelectMenu extends BaseComponent {
 
     /**
      * Cancels pending search work and invalidates its responses.
+     * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelSearch() {
-        this.#requestId++;
+        const id = ++this.#requestId;
         this.#loadResults?.cancel();
 
         const request = this.#request;
         this.#request = null;
         this.#loading = false;
 
+        // Abort listeners can synchronously dispose the component or start a new request.
+        request?.controller.abort();
+
         try {
-            request?.cancel?.();
+            request?.result?.cancel?.();
         } catch {
             // Consumer cancellation errors must not interrupt cleanup.
         }
+
+        return Boolean(this.node && !this.#disposing && id === this.#requestId);
     }
 
     /**
      * Cancels a pending value lookup and invalidates its response.
+     * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelValueRequest() {
-        this.#valueRequestId++;
+        const id = ++this.#valueRequestId;
 
         const request = this.#valueRequest;
         this.#valueRequest = null;
 
+        // Abort listeners can synchronously dispose the component or start a new request.
+        request?.controller.abort();
+
         try {
-            request?.cancel?.();
+            request?.result?.cancel?.();
         } catch {
             // Consumer cancellation errors must not interrupt cleanup.
         }
+
+        return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
     }
 
     /**
@@ -705,7 +724,10 @@ export default class SelectMenu extends BaseComponent {
                     this.#value.filter((item) => String(item) !== key) :
                     null;
 
-                this.#cancelValueRequest();
+                if (!this.#cancelValueRequest()) {
+                    return;
+                }
+
                 this.#setValue(value, true);
 
                 if (this.node) {
@@ -765,7 +787,10 @@ export default class SelectMenu extends BaseComponent {
 
                 const item = this.#lookup.get(String(this.#value.at(-1)));
 
-                this.#cancelValueRequest();
+                if (!this.#cancelValueRequest()) {
+                    return;
+                }
+
                 this.#setValue(this.#value.slice(0, -1), true);
 
                 if (this.node) {
@@ -898,7 +923,7 @@ export default class SelectMenu extends BaseComponent {
 
     /**
      * Loads a remote result page, catching synchronous and asynchronous errors.
-     * @param {SelectMenuRequest} request The search request.
+     * @param {Omit<SelectMenuRequest, 'signal'>} request The search request.
      * @param {number} id The request generation.
      * @param {string|null} focusedValue The option to keep active after rendering.
      * @returns {Promise<void>} Resolves when the request settles.
@@ -908,19 +933,19 @@ export default class SelectMenu extends BaseComponent {
             return;
         }
 
+        const controller = new window.AbortController();
+        const pending = { controller, result: null };
+        this.#request = pending;
+
         try {
-            const result = this.options.getResults(request);
+            pending.result = this.options.getResults({ ...request, signal: controller.signal });
 
-            // The callback can synchronously dispose this instance or start a newer request.
-            if (!this.node || id !== this.#requestId) {
-                result?.cancel?.();
-
-                return;
+            // A provider can cancel the request before returning its cancellation hook.
+            if (controller.signal.aborted) {
+                pending.result?.cancel?.();
             }
 
-            this.#request = result;
-
-            const response = await result;
+            const response = await pending.result;
 
             if (!this.node || id !== this.#requestId) {
                 return;
@@ -976,18 +1001,19 @@ export default class SelectMenu extends BaseComponent {
      * @returns {Promise<void>} Resolves when the lookup settles.
      */
     async #fetchValue(value, id) {
+        const controller = new window.AbortController();
+        const pending = { controller, result: null };
+        this.#valueRequest = pending;
+
         try {
-            const result = this.options.getResults({ value });
+            pending.result = this.options.getResults({ value, signal: controller.signal });
 
-            if (!this.node || id !== this.#valueRequestId) {
-                result?.cancel?.();
-
-                return;
+            // A provider can cancel the request before returning its cancellation hook.
+            if (controller.signal.aborted) {
+                pending.result?.cancel?.();
             }
 
-            this.#valueRequest = result;
-
-            const response = await result;
+            const response = await pending.result;
 
             if (this.node && id === this.#valueRequestId) {
                 this.#parseData(response.results);
@@ -1042,7 +1068,9 @@ export default class SelectMenu extends BaseComponent {
      * @param {string|null} [focusedValue=null] The option to keep active after rendering.
      */
     #load(offset = 0, focusedValue = null) {
-        this.#cancelSearch();
+        if (!this.#cancelSearch()) {
+            return;
+        }
 
         if (!offset) {
             this.#clearResults();
@@ -1087,7 +1115,9 @@ export default class SelectMenu extends BaseComponent {
      * @param {SelectMenuValue|SelectMenuValue[]|null} value The requested selection.
      */
     #loadValue(value) {
-        this.#cancelValueRequest();
+        if (!this.#cancelValueRequest()) {
+            return;
+        }
 
         const values = normalizeValues(value);
 
@@ -1636,7 +1666,9 @@ export default class SelectMenu extends BaseComponent {
             return;
         }
 
-        this.#cancelValueRequest();
+        if (!this.#cancelValueRequest()) {
+            return;
+        }
 
         let value = item.value;
 

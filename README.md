@@ -220,13 +220,13 @@ Default matching normalizes both the search term and item labels for case and ac
 
 ### Asynchronous search, values, and pagination
 
-`getResults(request)` returns `{ results: items, showMore?: boolean }` or a promise for that object. The same callback handles two request shapes:
+`getResults(request)` returns `{ results: items, showMore?: boolean }` or a promise for that object. Searches and selected value lookups each receive a fresh `AbortSignal`.
 
 | Request | Meaning |
 | --- | --- |
-| `{ offset: 0 }` or `{ offset: 0, term: 'pear' }` | First search page; `term` is omitted when empty. |
-| `{ offset: 10, term: 'pear' }` | Next page. Offset counts previously returned top-level items/groups, not group children. |
-| `{ value: 'pear' }` or `{ value: ['apple', 'pear'] }` | Resolve selected values absent from the lookup, including programmatic values. Return their items in `results`. |
+| `{ offset: 0, signal }` or `{ offset: 0, term: 'pear', signal }` | First search page; `term` is omitted when empty. |
+| `{ offset: 10, term: 'pear', signal }` | Next page. Offset counts previously returned top-level items/groups, not group children. |
+| `{ value: 'pear', signal }` or `{ value: ['apple', 'pear'], signal }` | Resolve selected values absent from the lookup, including programmatic values. Return their items in `results`. |
 
 This self-contained example simulates a paginated service:
 
@@ -262,7 +262,32 @@ Scrolling near the bottom requests another page when `showMore` is true. Short p
 
 Provide selected native options with labels for initial remote values, or call `setValue()` after initialization. Existing native items already in the lookup do not trigger value resolution. `setValue()` returns `void`, even for remote data; it is not an awaitable loading API.
 
-New searches cancel pending debounce work and invalidate prior search results. Closing cancels search work; a new value assignment invalidates earlier value lookups; disposal cancels both. If the returned object/promise exposes `cancel()`, the component calls it. Otherwise the operation may continue, but stale results cannot mutate the component. For `fetch`, attach a `cancel()` method to your returned promise that calls an `AbortController`'s `abort()`.
+Pass `signal` to `fetch` to stop work when a request becomes stale. This example sends one `value` parameter per selected item and expects the service to return a `results` array of items.
+
+```js
+async function getResults({ offset, signal, term = '', value }) {
+    const query = new URLSearchParams();
+    if (value !== undefined) {
+        for (const item of [value].flat()) {
+            query.append('value', item);
+        }
+    } else {
+        query.set('offset', offset);
+        query.set('term', term);
+    }
+
+    const response = await fetch(`/api/cities?${query}`, { signal });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+
+    return response.json();
+}
+```
+
+A new search or a successful hide aborts the previous search, including pagination. Closing the menu leaves a pending value lookup active. Assigning a new value cancels the previous lookup. An accepted form reset restores the native selection and closes the menu. Disposal cancels both kinds of work.
+
+If the returned object or promise exposes `cancel()`, SelectMenu also calls it when aborting the request. Return that object directly to preserve the hook. Stale responses are ignored even if the provider continues running.
 
 ### Rendering and sanitization
 

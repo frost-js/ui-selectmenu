@@ -128,6 +128,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	/**
 	* @typedef {object} SelectMenuRequest
 	* @property {number} [offset] The number of previously loaded top-level results.
+	* @property {AbortSignal} signal Aborted when the request becomes stale.
 	* @property {string} [term] The search term, omitted when empty.
 	* @property {SelectMenuValue|SelectMenuValue[]} [value] Values to resolve instead of searching.
 	*/
@@ -149,7 +150,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	/** @typedef {(SelectMenuResults|PromiseLike<SelectMenuResults>) & {cancel?: () => void}} SelectMenuPendingResults */
 	/**
 	* @callback SelectMenuGetResultsCallback
-	* @param {SelectMenuRequest} request The search or value request.
+	* @param {Omit<SelectMenuRequest, 'signal'>} request The search or value request.
 	* @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
 	*/
 	/**
@@ -277,6 +278,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#ariaHidden;
 		#container = null;
 		#data = [];
+		#disposing = false;
 		#focusedItem = null;
 		#form = null;
 		#generatedOptions = /* @__PURE__ */ new WeakSet();
@@ -359,7 +361,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/** @inheritdoc */
 		dispose() {
-			if (!this.node) return;
+			if (!this.node || this.#disposing) return;
+			this.#disposing = true;
 			this.#transitionId++;
 			this.#cancelSearch();
 			this.#cancelValueRequest();
@@ -427,7 +430,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!this.node || !this.#open || !_fr0st_query.default.triggerOne(this.node, "hide.ui.selectmenu") || !this.node) return;
 			this.#open = false;
 			this.#refreshFocus();
-			this.#cancelSearch();
+			if (!this.#cancelSearch()) return;
 			this.#scrollHandler.cancel();
 			_fr0st_query.default.setValue(this.#searchInput, "");
 			this.#updateSearchWidth();
@@ -505,27 +508,33 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/**
 		* Cancels pending search work and invalidates its responses.
+		* @returns {boolean} Whether cancellation left the component active without a newer request.
 		*/
 		#cancelSearch() {
-			this.#requestId++;
+			const id = ++this.#requestId;
 			this.#loadResults?.cancel();
 			const request = this.#request;
 			this.#request = null;
 			this.#loading = false;
+			request?.controller.abort();
 			try {
-				request?.cancel?.();
+				request?.result?.cancel?.();
 			} catch {}
+			return Boolean(this.node && !this.#disposing && id === this.#requestId);
 		}
 		/**
 		* Cancels a pending value lookup and invalidates its response.
+		* @returns {boolean} Whether cancellation left the component active without a newer request.
 		*/
 		#cancelValueRequest() {
-			this.#valueRequestId++;
+			const id = ++this.#valueRequestId;
 			const request = this.#valueRequest;
 			this.#valueRequest = null;
+			request?.controller.abort();
 			try {
-				request?.cancel?.();
+				request?.result?.cancel?.();
 			} catch {}
+			return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
 		}
 		/**
 		* Clears result nodes and their active descendant references.
@@ -602,7 +611,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				event.stopPropagation();
 				const key = _fr0st_query.default.getAttribute(event.currentTarget, "data-ui-value");
 				const value = this.#multiple ? this.#value.filter((item) => String(item) !== key) : null;
-				this.#cancelValueRequest();
+				if (!this.#cancelValueRequest()) return;
 				this.#setValue(value, true);
 				if (this.node) {
 					this.hide();
@@ -631,7 +640,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				if (event.key === "Backspace" && this.#multiple && !_fr0st_query.default.getValue(this.#searchInput) && this.#value.length) {
 					event.preventDefault();
 					const item = this.#lookup.get(String(this.#value.at(-1)));
-					this.#cancelValueRequest();
+					if (!this.#cancelValueRequest()) return;
 					this.#setValue(this.#value.slice(0, -1), true);
 					if (this.node) {
 						_fr0st_query.default.setValue(this.#searchInput, item.text);
@@ -721,21 +730,26 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/**
 		* Loads a remote result page, catching synchronous and asynchronous errors.
-		* @param {SelectMenuRequest} request The search request.
+		* @param {Omit<SelectMenuRequest, 'signal'>} request The search request.
 		* @param {number} id The request generation.
 		* @param {string|null} focusedValue The option to keep active after rendering.
 		* @returns {Promise<void>} Resolves when the request settles.
 		*/
 		async #fetchResults(request, id, focusedValue) {
 			if (!this.node || id !== this.#requestId) return;
+			const controller = new window.AbortController();
+			const pending = {
+				controller,
+				result: null
+			};
+			this.#request = pending;
 			try {
-				const result = this.options.getResults(request);
-				if (!this.node || id !== this.#requestId) {
-					result?.cancel?.();
-					return;
-				}
-				this.#request = result;
-				const response = await result;
+				pending.result = this.options.getResults({
+					...request,
+					signal: controller.signal
+				});
+				if (controller.signal.aborted) pending.result?.cancel?.();
+				const response = await pending.result;
 				if (!this.node || id !== this.#requestId) return;
 				const data = this.#parseData(response.results);
 				if (!request.offset) {
@@ -772,14 +786,19 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {Promise<void>} Resolves when the lookup settles.
 		*/
 		async #fetchValue(value, id) {
+			const controller = new window.AbortController();
+			const pending = {
+				controller,
+				result: null
+			};
+			this.#valueRequest = pending;
 			try {
-				const result = this.options.getResults({ value });
-				if (!this.node || id !== this.#valueRequestId) {
-					result?.cancel?.();
-					return;
-				}
-				this.#valueRequest = result;
-				const response = await result;
+				pending.result = this.options.getResults({
+					value,
+					signal: controller.signal
+				});
+				if (controller.signal.aborted) pending.result?.cancel?.();
+				const response = await pending.result;
 				if (this.node && id === this.#valueRequestId) {
 					this.#parseData(response.results);
 					this.#setValue(value);
@@ -813,7 +832,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {string|null} [focusedValue=null] The option to keep active after rendering.
 		*/
 		#load(offset = 0, focusedValue = null) {
-			this.#cancelSearch();
+			if (!this.#cancelSearch()) return;
 			if (!offset) {
 				this.#clearResults();
 				this.#showMore = false;
@@ -845,7 +864,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {SelectMenuValue|SelectMenuValue[]|null} value The requested selection.
 		*/
 		#loadValue(value) {
-			this.#cancelValueRequest();
+			if (!this.#cancelValueRequest()) return;
 			const values = normalizeValues(value);
 			if (!this.options.getResults || values.every((item) => this.#lookup.has(String(item)))) {
 				this.#setValue(value);
@@ -1212,7 +1231,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#selectValue(key) {
 			const item = this.#lookup.get(key);
 			if (!item || item.disabled || _fr0st_query.default.is(item.element, ":disabled") || _fr0st_query.default.is(this.node, ":disabled")) return;
-			this.#cancelValueRequest();
+			if (!this.#cancelValueRequest()) return;
 			let value = item.value;
 			if (this.#multiple) value = this.#value.some((entry) => String(entry) === key) ? this.#value.filter((entry) => String(entry) !== key) : [...this.#value, item.value];
 			this.#setValue(value, true);

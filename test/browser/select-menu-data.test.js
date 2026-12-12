@@ -195,6 +195,147 @@ test.describe('SelectMenu remote results', () => {
     });
 
     test.describe('cancellation', () => {
+        test('aborts the search only when the owning form accepts a reset', async ({ page }) => {
+            await page.evaluate(() => {
+                const field = $.findOne('#select');
+                const form = document.createElement('form');
+                form.id = 'owner';
+                document.body.append(form);
+                field.setAttribute('form', 'owner');
+
+                UI.SelectMenu.init(field, {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults({ signal }) {
+                        window.signal = signal;
+                        return new Promise((_, reject) => {
+                            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                        });
+                    },
+                }).show();
+                form.addEventListener('reset', (event) => event.preventDefault(), { once: true });
+            });
+
+            await expect.poll(() => page.evaluate(() => window.signal instanceof window.AbortSignal)).toBe(true);
+            const owner = page.locator('#owner');
+            await owner.evaluate((form) => {
+                form.reset();
+                return new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            expect(await page.evaluate(() => window.signal.aborted)).toBe(false);
+
+            await owner.evaluate((form) => form.reset());
+            await expect.poll(() => page.evaluate(() => window.signal.aborted)).toBe(true);
+            await expect(page.getByRole('listbox')).toHaveCount(0);
+        });
+
+        test('aborts before a provider that disposes the component returns its cancel hook', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults(request) {
+                        const pending = window.getResults(request);
+                        component.dispose();
+                        window.aborted = request.signal.aborted;
+                        return pending;
+                    },
+                });
+                component.show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            expect(await page.evaluate(() => window.aborted)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+        });
+
+        test('allows an abort listener to dispose the component during hide', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults(request) {
+                        request.signal.addEventListener('abort', () => component.dispose(), { once: true });
+                        return window.getResults(request);
+                    },
+                });
+                component.show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            await page.evaluate(() => $('#select').selectmenu('hide'));
+            expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            await expect(page.locator('#select')).toBeVisible();
+        });
+
+        test('aborts a pending value lookup on form reset and ignores a late result', async ({ page }) => {
+            await page.evaluate(() => {
+                const form = document.createElement('form');
+                const select = $.findOne('#select');
+                document.body.append(form);
+                form.append(select);
+                const component = UI.SelectMenu.init(select, { getResults: window.getResults });
+                component.setValue('pear');
+                form.reset();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'pear', text: 'Pear' }] }));
+            await expect(page.locator('#select')).toHaveValue('a');
+            await expect(page.getByRole('combobox')).toHaveText('Apple');
+        });
+
+        test('keeps the selected value lookup active when closing the search', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), {
+                    getResults: window.getResults, debounce: 0,
+                });
+                component.setValue('pear');
+                component.show();
+            });
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(2);
+            await page.evaluate(() => $('#select').selectmenu('hide'));
+            expect(await page.evaluate(() => window.requests.map(({ request }) => request.signal.aborted)))
+                .toEqual([false, true]);
+            await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'pear', text: 'Pear' }] }));
+            await expect(page.getByRole('combobox')).toHaveText('Pear');
+            await expect(page.locator('#select')).toHaveValue('pear');
+        });
+
+        test('does not start a new value lookup from an abort listener during disposal', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), { getResults: window.getResults });
+                component.setValue('old');
+                window.requests[0].request.signal.addEventListener('abort', () => component.setValue('new'));
+                component.dispose();
+            });
+            expect(await page.evaluate(() => window.requests.length)).toBe(1);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
+        });
+
+        test('keeps a newer value lookup started by an abort listener', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), { getResults: window.getResults });
+                component.setValue('old');
+                window.requests[0].request.signal.addEventListener('abort', () => component.setValue('new'));
+                component.setValue('superseded');
+            });
+            expect(await page.evaluate(() => window.requests.map(({ request }) => request.value))).toEqual(['old', 'new']);
+            await page.evaluate(() => window.requests[1].resolve({ results: [{ value: 'new', text: 'New' }] }));
+            await expect(page.locator('#select')).toHaveValue('new');
+        });
+
+        test('aborts a pending search when the select becomes disabled', async ({ page }) => {
+            await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
+                getResults: window.getResults, debounce: 0,
+            }).show());
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            await page.evaluate(() => $.setProperty('#select', 'disabled', true));
+            await expect.poll(() => page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
+            await expect(page.getByRole('combobox')).toBeDisabled();
+        });
+
         test('cancels an active search and ignores its result', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
                 getResults: window.getResults, debounce: 0,
@@ -206,6 +347,7 @@ test.describe('SelectMenu remote results', () => {
             });
             await expect(page.locator('.selectmenu-menu')).toHaveCount(0);
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
             await page.evaluate(() => $('#select').selectmenu('setValue', 'late'));
             expect(await page.evaluate(() => window.requests.length)).toBe(2);
         });
@@ -219,13 +361,16 @@ test.describe('SelectMenu remote results', () => {
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.getByRole('searchbox').fill('new');
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(2);
-            expect(await page.evaluate(() => window.requests[1].request)).toEqual({ offset: 0, term: 'new' });
+            expect(await page.evaluate(() => window.requests[1].request.offset)).toBe(0);
+            expect(await page.evaluate(() => window.requests[1].request.term)).toBe('new');
+            expect(await page.evaluate(() => window.requests[1].request.signal.aborted)).toBe(false);
             await page.evaluate(() => window.requests[1].resolve({ results: [{ value: 'new', text: 'New' }] }));
             await expect(page.getByRole('option')).toHaveText('New');
             await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'new', text: 'Stale label' }] }));
             await page.getByRole('option', { name: 'New', exact: true }).click();
             await expect(page.getByRole('combobox')).toHaveText('New');
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
         });
 
         test('does not restore selection focus into a newer search response', async ({ page }) => {
@@ -270,6 +415,7 @@ test.describe('SelectMenu remote results', () => {
             await expect(page.locator('#select')).toHaveValue('new');
             expect(await page.evaluate(() => $('#select').selectmenu('data').text)).toBe('New');
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
         });
 
         test('invalidates a pending lookup when a known value is selected', async ({ page }) => {
@@ -282,6 +428,7 @@ test.describe('SelectMenu remote results', () => {
             await expect(page.locator('#select')).toHaveValue('');
             expect(await page.evaluate(() => $('#select').selectmenu('getValue'))).toBeNull();
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
         });
 
         test('cancels searches and ignores callbacks after disposal', async ({ page }) => {
@@ -294,6 +441,7 @@ test.describe('SelectMenu remote results', () => {
                 window.requests[0].resolve({ results: [{ value: 'late', text: 'Late' }] });
             });
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
             await expect(page.locator('.selectmenu-menu, .selectmenu-toggle')).toHaveCount(0);
             await expect(page.locator('#select')).toHaveValue('a');
         });
@@ -307,6 +455,7 @@ test.describe('SelectMenu remote results', () => {
                 window.requests[0].resolve({ results: [{ value: 'remote', text: 'Remote' }] });
             });
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
             await expect(page.getByRole('combobox')).toHaveText('Apple');
             await expect(page.locator('#select option')).toHaveCount(1);
         });
@@ -337,6 +486,7 @@ test.describe('SelectMenu remote results', () => {
                 expect(await page.evaluate(() => window.instance.node)).toBeNull();
                 expect(await page.evaluate(() => $.hasData('#select', 'selectmenu'))).toBe(false);
                 expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+                expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
                 await expect(page.locator('.selectmenu-container, .selectmenu-menu')).toHaveCount(0);
                 await expect(page.locator('#select')).not.toHaveClass(/visually-hidden/);
                 await page.evaluate(() => {
@@ -359,6 +509,10 @@ test.describe('SelectMenu remote results', () => {
             await expect(page.getByRole('option')).toHaveText('Extra');
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(2);
             expect(await page.evaluate(() => window.requests[1].request.offset)).toBe(1);
+            expect(await page.evaluate(() => {
+                const [first, next] = window.requests.map(({ request }) => request.signal);
+                return first !== next && !first.aborted && !next.aborted;
+            })).toBe(true);
             await page.evaluate(() => window.requests[1].resolve({ results: [{ value: 'y', text: 'Another' }] }));
             await expect(page.getByRole('option')).toHaveText(['Extra', 'Another']);
             await page.getByRole('option', { name: 'Another' }).click();
