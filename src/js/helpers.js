@@ -1,6 +1,18 @@
-/** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
+/** @import { SelectMenuPendingResults, SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 
 import $ from '@fr0st/query';
+
+/**
+ * Calls the provider's optional cancellation hook.
+ * @param {SelectMenuPendingResults|null|undefined} result The pending result.
+ */
+export function cancelResult(result) {
+    try {
+        result?.cancel?.();
+    } catch {
+        // A throwing hook must not interrupt cleanup or leave a rejection unobserved.
+    }
+}
 
 /**
  * Copies public item data without exposing internal DOM nodes.

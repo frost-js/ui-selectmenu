@@ -2,7 +2,16 @@ import { BaseComponent, Popper, generateId, initComponent, waitForTransition } f
 import $ from "@fr0st/query";
 
 // src/js/helpers.js
-/** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
+/** @import { SelectMenuPendingResults, SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
+/**
+* Calls the provider's optional cancellation hook.
+* @param {SelectMenuPendingResults|null|undefined} result The pending result.
+*/
+function cancelResult(result) {
+	try {
+		result?.cancel?.();
+	} catch {}
+}
 /**
 * Copies public item data without exposing internal DOM nodes.
 * @param {SelectMenuItem} item The internal item.
@@ -119,7 +128,7 @@ var ariaAttributes = [
 /** @typedef {(SelectMenuResults|PromiseLike<SelectMenuResults>) & {cancel?: () => void}} SelectMenuPendingResults */
 /**
 * @callback SelectMenuGetResultsCallback
-* @param {Omit<SelectMenuRequest, 'signal'>} request The search or value request.
+* @param {SelectMenuRequest} request The search or value request.
 * @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
 */
 /**
@@ -486,9 +495,7 @@ var SelectMenu = class extends BaseComponent {
 		this.#request = null;
 		this.#loading = false;
 		request?.controller.abort();
-		try {
-			request?.result?.cancel?.();
-		} catch {}
+		cancelResult(request?.result);
 		return Boolean(this.node && !this.#disposing && id === this.#requestId);
 	}
 	/**
@@ -500,9 +507,7 @@ var SelectMenu = class extends BaseComponent {
 		const request = this.#valueRequest;
 		this.#valueRequest = null;
 		request?.controller.abort();
-		try {
-			request?.result?.cancel?.();
-		} catch {}
+		cancelResult(request?.result);
 		return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
 	}
 	/**
@@ -717,7 +722,7 @@ var SelectMenu = class extends BaseComponent {
 				...request,
 				signal: controller.signal
 			});
-			if (controller.signal.aborted) pending.result?.cancel?.();
+			if (controller.signal.aborted) cancelResult(pending.result);
 			const response = await pending.result;
 			if (!this.node || id !== this.#requestId) return;
 			const data = this.#parseData(response.results);
@@ -766,7 +771,7 @@ var SelectMenu = class extends BaseComponent {
 				value,
 				signal: controller.signal
 			});
-			if (controller.signal.aborted) pending.result?.cancel?.();
+			if (controller.signal.aborted) cancelResult(pending.result);
 			const response = await pending.result;
 			if (this.node && id === this.#valueRequestId) {
 				this.#parseData(response.results);

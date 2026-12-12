@@ -249,6 +249,37 @@ test.describe('SelectMenu remote results', () => {
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
         });
 
+        for (const action of ['search', 'value']) {
+            test(`observes rejection when a late cancel hook throws (${action})`, async ({ page }) => {
+                await page.evaluate((action) => {
+                    window.cancellations = 0;
+                    const component = UI.SelectMenu.init($.findOne('#select'), {
+                        debounce: 0,
+                        minSearch: 0,
+                        getResults({ signal }) {
+                            const result = new Promise((resolve, reject) => {
+                                signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+                            });
+                            result.cancel = () => {
+                                window.cancellations++;
+                                throw new Error('Cancellation failed');
+                            };
+                            component.dispose();
+                            return result;
+                        },
+                    });
+                    if (action === 'search') {
+                        component.show();
+                    } else {
+                        component.setValue('unknown');
+                    }
+                }, action);
+
+                await expect.poll(() => page.evaluate(() => window.cancellations)).toBe(1);
+                await expect(page.locator('.selectmenu-menu')).toHaveCount(0);
+            });
+        }
+
         test('allows an abort listener to dispose the component during hide', async ({ page }) => {
             await page.evaluate(() => {
                 const component = UI.SelectMenu.init($.findOne('#select'), {

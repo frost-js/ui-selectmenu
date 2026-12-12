@@ -2,7 +2,7 @@
 
 import $ from '@fr0st/query';
 import { BaseComponent, generateId, Popper, waitForTransition } from '@fr0st/ui';
-import { cloneItem, containsNode, flattenItems, getDomData, normalizeText, normalizeValues } from './helpers.js';
+import { cancelResult, cloneItem, containsNode, flattenItems, getDomData, normalizeText, normalizeValues } from './helpers.js';
 
 const window = $.getWindow();
 
@@ -59,7 +59,7 @@ const ariaAttributes = [
 
 /**
  * @callback SelectMenuGetResultsCallback
- * @param {Omit<SelectMenuRequest, 'signal'>} request The search or value request.
+ * @param {SelectMenuRequest} request The search or value request.
  * @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
  */
 
@@ -551,11 +551,7 @@ export default class SelectMenu extends BaseComponent {
         // Abort listeners can synchronously dispose the component or start a new request.
         request?.controller.abort();
 
-        try {
-            request?.result?.cancel?.();
-        } catch {
-            // Consumer cancellation errors must not interrupt cleanup.
-        }
+        cancelResult(request?.result);
 
         return Boolean(this.node && !this.#disposing && id === this.#requestId);
     }
@@ -573,11 +569,7 @@ export default class SelectMenu extends BaseComponent {
         // Abort listeners can synchronously dispose the component or start a new request.
         request?.controller.abort();
 
-        try {
-            request?.result?.cancel?.();
-        } catch {
-            // Consumer cancellation errors must not interrupt cleanup.
-        }
+        cancelResult(request?.result);
 
         return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
     }
@@ -942,7 +934,7 @@ export default class SelectMenu extends BaseComponent {
 
             // A provider can cancel the request before returning its cancellation hook.
             if (controller.signal.aborted) {
-                pending.result?.cancel?.();
+                cancelResult(pending.result);
             }
 
             const response = await pending.result;
@@ -1010,7 +1002,7 @@ export default class SelectMenu extends BaseComponent {
 
             // A provider can cancel the request before returning its cancellation hook.
             if (controller.signal.aborted) {
-                pending.result?.cancel?.();
+                cancelResult(pending.result);
             }
 
             const response = await pending.result;
