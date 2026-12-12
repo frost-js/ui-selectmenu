@@ -68,6 +68,18 @@ export function getDomData(node) {
 }
 
 /**
+ * Normalizes text for case- and accent-insensitive matching and sorting.
+ * @param {string} value The text to normalize.
+ * @returns {string} The normalized text.
+ */
+export function normalizeText(value) {
+    return value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+}
+
+/**
  * Normalizes scalar and array values using native select string keys.
  * @param {SelectMenuValue|SelectMenuValue[]|null} value The input value.
  * @returns {SelectMenuValue[]} Unique non-null values.
@@ -79,16 +91,4 @@ export function normalizeValues(value) {
         .map((entry) => [String(entry), entry]);
 
     return [...new Map(entries).values()];
-}
-
-/**
- * Normalizes text for case- and accent-insensitive matching and sorting.
- * @param {string} value The text to normalize.
- * @returns {string} The normalized text.
- */
-export function normalizeText(value) {
-    return value
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
 }

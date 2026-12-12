@@ -85,6 +85,14 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		});
 	}
 	/**
+	* Normalizes text for case- and accent-insensitive matching and sorting.
+	* @param {string} value The text to normalize.
+	* @returns {string} The normalized text.
+	*/
+	function normalizeText(value) {
+		return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+	}
+	/**
 	* Normalizes scalar and array values using native select string keys.
 	* @param {SelectMenuValue|SelectMenuValue[]|null} value The input value.
 	* @returns {SelectMenuValue[]} Unique non-null values.
@@ -92,14 +100,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	function normalizeValues(value) {
 		const entries = (Array.isArray(value) ? value : [value]).filter((entry) => entry !== null && entry !== void 0).map((entry) => [String(entry), entry]);
 		return [...new Map(entries).values()];
-	}
-	/**
-	* Normalizes text for case- and accent-insensitive matching and sorting.
-	* @param {string} value The text to normalize.
-	* @returns {string} The normalized text.
-	*/
-	function normalizeText(value) {
-		return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 	}
 
 // src/js/select-menu.js
