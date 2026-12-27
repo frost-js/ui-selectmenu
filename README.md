@@ -260,6 +260,8 @@ selectMenu.setValue(0); // Unknown values are resolved asynchronously.
 
 Scrolling near the bottom requests another page when `showMore` is true. Short pages load automatically until the list can scroll or pagination ends; an empty page stops further loading. Remote filtering, ordering, and pagination are the callback's responsibility. An empty first page displays `lang.noResults`; an empty later page keeps the existing results. Thrown/rejected searches display `lang.error`. Search again or reopen to retry. A failed value lookup retains the previous selection.
 
+Remote pages must contain labeled groups or labeled options with string or finite numeric values. When a new first page arrives, unselected generated options outside the current pages are released. A later `setValue()` can request those values again. Authored options and selected values remain available.
+
 Provide selected native options with labels for initial remote values, or call `setValue()` after initialization. Existing native items already in the lookup do not trigger value resolution. `setValue()` returns `void`, even for remote data; it is not an awaitable loading API.
 
 Pass `signal` to `fetch` to stop work when a request becomes stale. This example sends one `value` parameter per selected item and expects the service to return a `results` array of items.

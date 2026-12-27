@@ -45,6 +45,58 @@ test.describe('SelectMenu remote results', () => {
         await expect(page.getByRole('status')).toHaveCount(0);
     });
 
+    for (const throws of [false, true]) {
+        test(`keeps the replacement search when a renderer ${throws ? 'throws' : 'returns'}`, async ({ page }) => {
+            await page.evaluate((throws) => {
+                const input = $.findOne('#select');
+                window.terms = [];
+                UI.SelectMenu.init(input, {
+                    minSearch: 0,
+                    debounce: 0,
+                    getResults({ term }) {
+                        window.terms.push(term || '');
+                        return term ? new Promise(() => {}) : { results: [{ text: 'Group', children: [{ value: 'old', text: 'Old' }] }] };
+                    },
+                    renderResult(item) {
+                        const search = document.querySelector('input');
+                        if (!search.value) {
+                            search.value = 'new';
+                            search.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (throws) {
+                            throw new Error('Replaced search');
+                        }
+                        return item.text ?? item;
+                    },
+                }).show();
+            }, throws);
+
+            await expect.poll(() => page.evaluate(() => window.terms)).toEqual(['', 'new']);
+            await expect(page.getByRole('option')).toHaveCount(0);
+            await expect(page.getByRole('status')).toHaveText('Loading..');
+        });
+    }
+
+    test('evicts obsolete remote options while retaining the current selection', async ({ page }) => {
+        await page.evaluate(() => {
+            UI.SelectMenu.init($.findOne('#select'), {
+                debounce: 0,
+                getResults: window.getResults,
+            }).show();
+        });
+        await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+        await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'b', text: 'Banana' }] }));
+        await expect(page.getByRole('option')).toHaveText('Banana');
+        await page.getByRole('searchbox').fill('pear');
+        await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(2);
+        await page.evaluate(() => window.requests[1].resolve({ results: [{ value: 'p', text: 'Pear' }] }));
+        await expect(page.getByRole('option')).toHaveText('Pear');
+
+        await page.evaluate(() => $('#select').selectmenu('setValue', 'b'));
+        expect(await page.evaluate(() => window.requests[2]?.request.value)).toBe('b');
+        await expect(page.locator('#select')).toHaveValue('a');
+    });
+
     test.describe('responses', () => {
         for (const multiple of [false, true]) {
             test(`refreshes selected labels from search responses without changing values (multiple=${multiple})`, async ({ page }) => {
@@ -177,6 +229,9 @@ test.describe('SelectMenu remote results', () => {
                             if (failure === 'throw') {
                                 throw new Error('Unavailable');
                             }
+                            if (failure === 'malformed') {
+                                return { results: [{ text: 'No value' }] };
+                            }
                             return Promise.reject(new Error('Unavailable'));
                         },
                     });
@@ -202,7 +257,7 @@ test.describe('SelectMenu remote results', () => {
                                     throw new Error('Unavailable');
                                 }
                                 if (failure === 'malformed') {
-                                    return { results: [{ children: [null] }] };
+                                    return { results: [{ text: 'Group', children: [{ text: 'No value' }] }] };
                                 }
                                 return Promise.reject(new Error('Unavailable'));
                             }

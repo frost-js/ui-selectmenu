@@ -184,14 +184,11 @@ export default class SelectMenu extends BaseComponent {
     };
 
     #activeItems = [];
-    #ariaHidden;
     #container = null;
     #data = [];
     #disposing = false;
     #focusedItem = null;
-    #form = null;
     #generatedOptions = new WeakSet();
-    #hidden;
     #itemsList = null;
     #loading = false;
     #loadResults = null;
@@ -227,25 +224,14 @@ export default class SelectMenu extends BaseComponent {
         super(node, options);
 
         try {
-            this.#tabIndex = $.getAttribute(this.node, 'tabindex');
-            this.#hidden = $.hasClass(this.node, this.constructor.classes.hide);
-            this.#ariaHidden = $.getAttribute(this.node, 'aria-hidden');
-
             this.#multiple = $.getProperty(this.node, 'multiple');
             this.#value = this.#multiple ? [] : null;
             this.#maxSelections = Math.max(0, Number(this.options.maxSelections) || 0);
             this.#placeholderText = this.options.placeholder;
 
-            this.#form = $.getProperty(this.node, 'form');
-
             const nativeData = getDomData(this.node);
 
-            // Keep native values available even when configured data omits them.
-            for (const item of flattenItems(nativeData)) {
-                if (!this.#lookup.has(String(item.value))) {
-                    this.#lookup.set(String(item.value), item);
-                }
-            }
+            this.#indexNative(nativeData);
 
             const initialValue = this.#readNativeValue();
             const data = $._isPlainObject(this.options.data) ?
@@ -313,20 +299,6 @@ export default class SelectMenu extends BaseComponent {
         this.#observer?.disconnect();
         this.#popper?.dispose();
 
-        if (this.#hidden) {
-            $.addClass(this.node, this.constructor.classes.hide);
-        } else {
-            $.removeClass(this.node, this.constructor.classes.hide);
-        }
-
-        for (const [name, value] of [['tabindex', this.#tabIndex], ['aria-hidden', this.#ariaHidden]]) {
-            if (value === null) {
-                $.removeAttribute(this.node, name);
-            } else {
-                $.setAttribute(this.node, { [name]: value });
-            }
-        }
-
         $.remove(this.#menuNode);
         $.remove(this.#container);
 
@@ -336,7 +308,6 @@ export default class SelectMenu extends BaseComponent {
         this.#lookup.clear();
 
         this.#container = null;
-        this.#form = null;
         this.#itemsList = null;
         this.#menuNode = null;
         this.#observer = null;
@@ -562,25 +533,23 @@ export default class SelectMenu extends BaseComponent {
             }
         });
 
-        if (this.#form) {
-            this.listen(this.#form, 'reset.ui.selectmenu', (event) => {
-                this.afterFormReset(event, () => {
-                    const [selected] = $.getProperty(this.node, 'selectedOptions');
+        this.listenFormReset((event) => {
+            this.afterFormReset(event, () => {
+                const [selected] = $.getProperty(this.node, 'selectedOptions');
 
-                    // Native reset can select a generated option even when the original select was empty.
-                    if (
-                        !this.#multiple &&
-                        this.#generatedOptions.has(selected) &&
-                        !$.getProperty(selected, 'defaultSelected')
-                    ) {
-                        $.setProperty(this.node, { selectedIndex: -1 });
-                    }
+                // Native reset can select a generated option even when the original select was empty.
+                if (
+                    !this.#multiple &&
+                    this.#generatedOptions.has(selected) &&
+                    !$.getProperty(selected, 'defaultSelected')
+                ) {
+                    $.setProperty(this.node, { selectedIndex: -1 });
+                }
 
-                    this.#loadValue(this.#readNativeValue());
-                    this.hide();
-                });
+                this.#loadValue(this.#readNativeValue());
+                this.hide();
             });
-        }
+        });
 
         this.listen(this.node.ownerDocument, 'mousedown.ui.selectmenu', (event) => {
             if (
@@ -851,6 +820,7 @@ export default class SelectMenu extends BaseComponent {
      * @param {string|null} focusedValue The option to keep active after rendering.
      */
     #fetchResults(request, focusedValue) {
+        const items = this.#activeItems;
         this.#request.run(
             (signal) => this.options.getResults({ ...request, signal }),
             (response, signal) => {
@@ -863,10 +833,11 @@ export default class SelectMenu extends BaseComponent {
                     return;
                 }
 
+                this.#indexNative(getDomData(this.node));
                 const data = this.#parseData(response.results);
                 if (!request.offset) {
-                    this.#clearResults();
                     this.#data = data;
+                    this.#pruneRemoteOptions();
                 } else {
                     this.#data.push(...data);
                 }
@@ -877,7 +848,7 @@ export default class SelectMenu extends BaseComponent {
                 if (signal.aborted) {
                     return;
                 }
-                this.#renderResults(data);
+                this.#renderResults(data, { signal });
                 if (signal.aborted) {
                     return;
                 }
@@ -888,7 +859,7 @@ export default class SelectMenu extends BaseComponent {
                     this.#scrollHandler();
                 }
             },
-        ).catch((error) => this.#renderError(error));
+        ).catch((error) => this.#renderError(error, items));
     }
 
     /**
@@ -917,7 +888,7 @@ export default class SelectMenu extends BaseComponent {
         }
 
         const items = flattenItems(this.#data);
-        if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) {
+        if (menuSearch.usesDefaults(this.options)) {
             return menuSearch.search(items, term);
         }
 
@@ -928,6 +899,19 @@ export default class SelectMenu extends BaseComponent {
         return results.sort((a, b) =>
             this.options.sortResults.call(this, cloneItem(a), cloneItem(b), term),
         );
+    }
+
+    /**
+     * Retains the first authored option for each value without replacing provider metadata.
+     * @param {SelectMenuItem[]} items Native options and groups.
+     */
+    #indexNative(items) {
+        for (const item of flattenItems(items)) {
+            const key = String(item.value);
+            if (!this.#lookup.has(key)) {
+                this.#lookup.set(key, item);
+            }
+        }
     }
 
     /**
@@ -1001,6 +985,7 @@ export default class SelectMenu extends BaseComponent {
             (response) => {
                 // Failed lookups leave the existing selection intact.
                 if (validResults(response?.results)) {
+                    this.#indexNative(getDomData(this.node));
                     this.#parseData(response.results);
                     this.#setValue(requested);
                 }
@@ -1016,14 +1001,9 @@ export default class SelectMenu extends BaseComponent {
      * Copies data into the lookup without mutating caller-owned objects.
      * @param {SelectMenuItem[]} data The source data.
      * @param {boolean} [disabled=false] Whether the containing group is disabled.
-     * @param {HTMLOptionElement[]} [nativeOptions] The native options, shared by nested groups.
      * @returns {SelectMenuItem[]} The internal data.
      */
-    #parseData(
-        data,
-        disabled = false,
-        nativeOptions = [...$.getProperty(this.node, 'options')],
-    ) {
+    #parseData(data, disabled = false) {
         return data.map((source) => {
             const item = {
                 ...source,
@@ -1032,13 +1012,11 @@ export default class SelectMenu extends BaseComponent {
             };
 
             if (Array.isArray(source.children)) {
-                item.children = this.#parseData(source.children, item.disabled, nativeOptions);
+                item.children = this.#parseData(source.children, item.disabled);
             } else {
                 const key = String(item.value);
 
-                item.element = source.element ||
-                    this.#lookup.get(key)?.element ||
-                    nativeOptions.find((option) => $.getValue(option) === key);
+                item.element = source.element || this.#lookup.get(key)?.element;
 
                 if (!item.element) {
                     item.element = $.create('option', { text: item.text, value: key });
@@ -1058,18 +1036,30 @@ export default class SelectMenu extends BaseComponent {
     }
 
     /**
+     * Releases generated options outside the current remote pages and selection.
+     */
+    #pruneRemoteOptions() {
+        const keep = new Set(flattenItems(this.#data).map((item) => String(item.value)));
+        for (const [key, item] of this.#lookup) {
+            const option = item.element;
+            if (this.#generatedOptions.has(option) && !keep.has(key) && !option.selected && !option.defaultSelected) {
+                this.#lookup.delete(key);
+                if (option.parentNode === this.node) {
+                    $.remove(option);
+                }
+            }
+        }
+    }
+
+    /**
      * Reads native selected values, including newly added native options.
      * @returns {string|string[]|null} The native selection.
      */
     #readNativeValue() {
-        const values = [...$.getProperty(this.node, 'selectedOptions')].map((option) => $.getValue(option));
+        const values = $.getSelectedValues(this.node);
 
         if (values.some((value) => !this.#lookup.has(value))) {
-            for (const item of flattenItems(getDomData(this.node))) {
-                if (!this.#lookup.has(String(item.value))) {
-                    this.#lookup.set(String(item.value), item);
-                }
-            }
+            this.#indexNative(getDomData(this.node));
         }
 
         return this.#multiple ? values : values[0] ?? null;
@@ -1338,8 +1328,7 @@ export default class SelectMenu extends BaseComponent {
 
         $.append(this.#menuNode, this.#itemsList);
         $.after(this.node, this.#container);
-        $.addClass(this.node, classes.hide);
-        $.setAttribute(this.node, { 'tabindex': -1, 'aria-hidden': true });
+        this.#tabIndex = this.hideNativeControl(classes.hide);
     }
 
     /**
@@ -1396,14 +1385,18 @@ export default class SelectMenu extends BaseComponent {
     /**
      * Discards partial results and exposes the original renderer exception.
      * @param {*} error The rendering failure.
+     * @param {HTMLElement[]} items The results being rendered when the callback failed.
      */
-    #renderError(error) {
+    #renderError(error, items) {
         if (!this.node) {
             return;
         }
-        this.#showMore = false;
-        this.#clearResults();
-        this.update();
+        // A throwing renderer may already have started a different search.
+        if (items === this.#activeItems) {
+            this.#showMore = false;
+            this.#clearResults();
+            this.update();
+        }
         $.triggerEvent(this.node, 'rendererror.ui.selectmenu', { detail: { error } });
     }
 
@@ -1411,9 +1404,10 @@ export default class SelectMenu extends BaseComponent {
      * Renders a group label and its nested results.
      * @param {SelectMenuItem} item The group.
      * @param {Set<string>} selectedValues The selected value keys.
-     * @returns {HTMLLIElement|null} The group element, or `null` after disposal.
+     * @param {AbortSignal} [signal] The current remote search.
+     * @returns {HTMLLIElement|null} The group element, or `null` after cancellation.
      */
-    #renderGroup(item, selectedValues) {
+    #renderGroup(item, selectedValues, signal) {
         const classes = this.constructor.classes;
         const group = $.create('li', {
             attributes: {
@@ -1429,12 +1423,12 @@ export default class SelectMenu extends BaseComponent {
 
         this.#renderContent(item, label, this.options.renderResult);
 
-        if (!this.node) {
+        if (!this.node || signal?.aborted) {
             return null;
         }
 
         $.append(group, [label, list]);
-        this.#renderResults(item.children, list, selectedValues);
+        this.#renderResults(item.children, { container: list, selectedValues, signal });
 
         return group;
     }
@@ -1490,20 +1484,22 @@ export default class SelectMenu extends BaseComponent {
     /**
      * Renders results and initializes keyboard focus for the top-level list.
      * @param {SelectMenuItem[]} results The results.
-     * @param {HTMLElement} [container] The destination list.
-     * @param {Set<string>} [selectedValues] The selected value keys, shared by nested groups.
+     * @param {object} [options] The current page or nested group.
+     * @param {HTMLElement} [options.container] The destination list.
+     * @param {Set<string>} [options.selectedValues] Selected value keys shared by nested groups.
+     * @param {AbortSignal} [options.signal] The current remote search.
      */
-    #renderResults(
-        results,
+    #renderResults(results, {
         container = this.#itemsList,
         selectedValues = new Set(normalizeValues(this.#value).map(String)),
-    ) {
+        signal,
+    } = {}) {
         for (const item of results) {
             const element = item.children ?
-                this.#renderGroup(item, selectedValues) :
+                this.#renderGroup(item, selectedValues, signal) :
                 this.#renderItem(item, selectedValues.has(String(item.value)));
 
-            if (!this.node) {
+            if (!this.node || signal?.aborted) {
                 return;
             }
 
@@ -1614,15 +1610,9 @@ export default class SelectMenu extends BaseComponent {
             }
         }
 
-        const selected = new Set(values.map(String));
-        const options = $.getProperty(this.node, 'options');
-
-        for (const option of options) {
-            $.setProperty(option, { selected: selected.has($.getValue(option)) });
-        }
-
-        if (!values.length) {
-            $.setProperty(this.node, { selectedIndex: -1 });
+        $.setSelectedValues(this.node, values);
+        if (this.options.getResults) {
+            this.#pruneRemoteOptions();
         }
 
         this.#refresh();

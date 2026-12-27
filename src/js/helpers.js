@@ -77,7 +77,13 @@ export function normalizeValues(value) {
  * @returns {boolean} Whether each entry is an option or a valid group.
  */
 export function validResults(items) {
-    return Array.isArray(items) && items.every((item) =>
-        $._isObject(item) && (item.children === undefined || item.children === null || validResults(item.children)),
-    );
+    return Array.isArray(items) && items.every((item) => {
+        if (!$._isPlainObject(item) || typeof item.text !== 'string') {
+            return false;
+        }
+
+        return item.children == null ?
+            typeof item.value === 'string' || Number.isFinite(item.value) :
+            validResults(item.children);
+    });
 }

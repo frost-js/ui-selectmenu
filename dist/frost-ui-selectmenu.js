@@ -90,7 +90,10 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	* @returns {boolean} Whether each entry is an option or a valid group.
 	*/
 	function validResults(items) {
-		return Array.isArray(items) && items.every((item) => _fr0st_query.default._isObject(item) && (item.children === void 0 || item.children === null || validResults(item.children)));
+		return Array.isArray(items) && items.every((item) => {
+			if (!_fr0st_query.default._isPlainObject(item) || typeof item.text !== "string") return false;
+			return item.children == null ? typeof item.value === "string" || Number.isFinite(item.value) : validResults(item.children);
+		});
 	}
 
 // src/js/select-menu.js
@@ -259,14 +262,11 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			minContact: false
 		};
 		#activeItems = [];
-		#ariaHidden;
 		#container = null;
 		#data = [];
 		#disposing = false;
 		#focusedItem = null;
-		#form = null;
 		#generatedOptions = /* @__PURE__ */ new WeakSet();
-		#hidden;
 		#itemsList = null;
 		#loading = false;
 		#loadResults = null;
@@ -297,16 +297,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!_fr0st_query.default._isElement(node) || !_fr0st_query.default.is(node, "select")) throw new TypeError("SelectMenu must be created on a select element.");
 			super(node, options);
 			try {
-				this.#tabIndex = _fr0st_query.default.getAttribute(this.node, "tabindex");
-				this.#hidden = _fr0st_query.default.hasClass(this.node, this.constructor.classes.hide);
-				this.#ariaHidden = _fr0st_query.default.getAttribute(this.node, "aria-hidden");
 				this.#multiple = _fr0st_query.default.getProperty(this.node, "multiple");
 				this.#value = this.#multiple ? [] : null;
 				this.#maxSelections = Math.max(0, Number(this.options.maxSelections) || 0);
 				this.#placeholderText = this.options.placeholder;
-				this.#form = _fr0st_query.default.getProperty(this.node, "form");
 				const nativeData = getDomData(this.node);
-				for (const item of flattenItems(nativeData)) if (!this.#lookup.has(String(item.value))) this.#lookup.set(String(item.value), item);
+				this.#indexNative(nativeData);
 				const initialValue = this.#readNativeValue();
 				const data = _fr0st_query.default._isPlainObject(this.options.data) ? Object.entries(this.options.data).map(([value, text]) => ({
 					value,
@@ -350,10 +346,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#scrollHandler?.cancel();
 			this.#observer?.disconnect();
 			this.#popper?.dispose();
-			if (this.#hidden) _fr0st_query.default.addClass(this.node, this.constructor.classes.hide);
-			else _fr0st_query.default.removeClass(this.node, this.constructor.classes.hide);
-			for (const [name, value] of [["tabindex", this.#tabIndex], ["aria-hidden", this.#ariaHidden]]) if (value === null) _fr0st_query.default.removeAttribute(this.node, name);
-			else _fr0st_query.default.setAttribute(this.node, { [name]: value });
 			_fr0st_query.default.remove(this.#menuNode);
 			_fr0st_query.default.remove(this.#container);
 			this.#activeItems = [];
@@ -361,7 +353,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#focusedItem = null;
 			this.#lookup.clear();
 			this.#container = null;
-			this.#form = null;
 			this.#itemsList = null;
 			this.#menuNode = null;
 			this.#observer = null;
@@ -519,7 +510,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.listen(this.node, "change.ui.selectmenu", (event) => {
 				if (!event.skipUpdate) this.#loadValue(this.#readNativeValue());
 			});
-			if (this.#form) this.listen(this.#form, "reset.ui.selectmenu", (event) => {
+			this.listenFormReset((event) => {
 				this.afterFormReset(event, () => {
 					const [selected] = _fr0st_query.default.getProperty(this.node, "selectedOptions");
 					if (!this.#multiple && this.#generatedOptions.has(selected) && !_fr0st_query.default.getProperty(selected, "defaultSelected")) _fr0st_query.default.setProperty(this.node, { selectedIndex: -1 });
@@ -671,6 +662,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {string|null} focusedValue The option to keep active after rendering.
 		*/
 		#fetchResults(request, focusedValue) {
+			const items = this.#activeItems;
 			this.#request.run((signal) => this.options.getResults({
 				...request,
 				signal
@@ -683,20 +675,21 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					this.update();
 					return;
 				}
+				this.#indexNative(getDomData(this.node));
 				const data = this.#parseData(response.results);
 				if (!request.offset) {
-					this.#clearResults();
 					this.#data = data;
+					this.#pruneRemoteOptions();
 				} else this.#data.push(...data);
 				this.#showMore = Boolean(response.showMore) && data.length > 0;
 				this.#refresh();
 				if (signal.aborted) return;
-				this.#renderResults(data);
+				this.#renderResults(data, { signal });
 				if (signal.aborted) return;
 				this.#restoreFocus(focusedValue);
 				this.update();
 				if (this.#showMore && _fr0st_query.default.height(this.#itemsList, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#itemsList)) this.#scrollHandler();
-			}).catch((error) => this.#renderError(error));
+			}).catch((error) => this.#renderError(error, items));
 		}
 		/**
 		* Updates keyboard focus and the active descendant reference.
@@ -716,8 +709,18 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#getLocalResults(term) {
 			if (!term) return this.#data;
 			const items = flattenItems(this.#data);
-			if (this.options.isMatch === _fr0st_ui.menuSearch.isMatch && this.options.sortResults === _fr0st_ui.menuSearch.sortResults) return _fr0st_ui.menuSearch.search(items, term);
+			if (_fr0st_ui.menuSearch.usesDefaults(this.options)) return _fr0st_ui.menuSearch.search(items, term);
 			return items.filter((item) => this.options.isMatch.call(this, cloneItem(item), term)).sort((a, b) => this.options.sortResults.call(this, cloneItem(a), cloneItem(b), term));
+		}
+		/**
+		* Retains the first authored option for each value without replacing provider metadata.
+		* @param {SelectMenuItem[]} items Native options and groups.
+		*/
+		#indexNative(items) {
+			for (const item of flattenItems(items)) {
+				const key = String(item.value);
+				if (!this.#lookup.has(key)) this.#lookup.set(key, item);
+			}
 		}
 		/**
 		* Loads local or remote results for the current search input.
@@ -769,6 +772,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				signal
 			}), (response) => {
 				if (validResults(response?.results)) {
+					this.#indexNative(getDomData(this.node));
 					this.#parseData(response.results);
 					this.#setValue(requested);
 				}
@@ -780,20 +784,19 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* Copies data into the lookup without mutating caller-owned objects.
 		* @param {SelectMenuItem[]} data The source data.
 		* @param {boolean} [disabled=false] Whether the containing group is disabled.
-		* @param {HTMLOptionElement[]} [nativeOptions] The native options, shared by nested groups.
 		* @returns {SelectMenuItem[]} The internal data.
 		*/
-		#parseData(data, disabled = false, nativeOptions = [..._fr0st_query.default.getProperty(this.node, "options")]) {
+		#parseData(data, disabled = false) {
 			return data.map((source) => {
 				const item = {
 					...source,
 					text: String(source.text ?? source.value ?? ""),
 					disabled: disabled || Boolean(source.disabled)
 				};
-				if (Array.isArray(source.children)) item.children = this.#parseData(source.children, item.disabled, nativeOptions);
+				if (Array.isArray(source.children)) item.children = this.#parseData(source.children, item.disabled);
 				else {
 					const key = String(item.value);
-					item.element = source.element || this.#lookup.get(key)?.element || nativeOptions.find((option) => _fr0st_query.default.getValue(option) === key);
+					item.element = source.element || this.#lookup.get(key)?.element;
 					if (!item.element) {
 						item.element = _fr0st_query.default.create("option", {
 							text: item.text,
@@ -808,14 +811,25 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 		}
 		/**
+		* Releases generated options outside the current remote pages and selection.
+		*/
+		#pruneRemoteOptions() {
+			const keep = new Set(flattenItems(this.#data).map((item) => String(item.value)));
+			for (const [key, item] of this.#lookup) {
+				const option = item.element;
+				if (this.#generatedOptions.has(option) && !keep.has(key) && !option.selected && !option.defaultSelected) {
+					this.#lookup.delete(key);
+					if (option.parentNode === this.node) _fr0st_query.default.remove(option);
+				}
+			}
+		}
+		/**
 		* Reads native selected values, including newly added native options.
 		* @returns {string|string[]|null} The native selection.
 		*/
 		#readNativeValue() {
-			const values = [..._fr0st_query.default.getProperty(this.node, "selectedOptions")].map((option) => _fr0st_query.default.getValue(option));
-			if (values.some((value) => !this.#lookup.has(value))) {
-				for (const item of flattenItems(getDomData(this.node))) if (!this.#lookup.has(String(item.value))) this.#lookup.set(String(item.value), item);
-			}
+			const values = _fr0st_query.default.getSelectedValues(this.node);
+			if (values.some((value) => !this.#lookup.has(value))) this.#indexNative(getDomData(this.node));
 			return this.#multiple ? values : values[0] ?? null;
 		}
 		/**
@@ -994,11 +1008,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 			_fr0st_query.default.append(this.#menuNode, this.#itemsList);
 			_fr0st_query.default.after(this.node, this.#container);
-			_fr0st_query.default.addClass(this.node, classes.hide);
-			_fr0st_query.default.setAttribute(this.node, {
-				"tabindex": -1,
-				"aria-hidden": true
-			});
+			this.#tabIndex = this.hideNativeControl(classes.hide);
 		}
 		/**
 		* Renders a keyboard-operable clear control outside the single-select button.
@@ -1036,21 +1046,25 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		/**
 		* Discards partial results and exposes the original renderer exception.
 		* @param {*} error The rendering failure.
+		* @param {HTMLElement[]} items The results being rendered when the callback failed.
 		*/
-		#renderError(error) {
+		#renderError(error, items) {
 			if (!this.node) return;
-			this.#showMore = false;
-			this.#clearResults();
-			this.update();
+			if (items === this.#activeItems) {
+				this.#showMore = false;
+				this.#clearResults();
+				this.update();
+			}
 			_fr0st_query.default.triggerEvent(this.node, "rendererror.ui.selectmenu", { detail: { error } });
 		}
 		/**
 		* Renders a group label and its nested results.
 		* @param {SelectMenuItem} item The group.
 		* @param {Set<string>} selectedValues The selected value keys.
-		* @returns {HTMLLIElement|null} The group element, or `null` after disposal.
+		* @param {AbortSignal} [signal] The current remote search.
+		* @returns {HTMLLIElement|null} The group element, or `null` after cancellation.
 		*/
-		#renderGroup(item, selectedValues) {
+		#renderGroup(item, selectedValues, signal) {
 			const classes = this.constructor.classes;
 			const group = _fr0st_query.default.create("li", { attributes: {
 				"role": "group",
@@ -1062,9 +1076,13 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				attributes: { role: "none" }
 			});
 			this.#renderContent(item, label, this.options.renderResult);
-			if (!this.node) return null;
+			if (!this.node || signal?.aborted) return null;
 			_fr0st_query.default.append(group, [label, list]);
-			this.#renderResults(item.children, list, selectedValues);
+			this.#renderResults(item.children, {
+				container: list,
+				selectedValues,
+				signal
+			});
 			return group;
 		}
 		/**
@@ -1112,13 +1130,15 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		/**
 		* Renders results and initializes keyboard focus for the top-level list.
 		* @param {SelectMenuItem[]} results The results.
-		* @param {HTMLElement} [container] The destination list.
-		* @param {Set<string>} [selectedValues] The selected value keys, shared by nested groups.
+		* @param {object} [options] The current page or nested group.
+		* @param {HTMLElement} [options.container] The destination list.
+		* @param {Set<string>} [options.selectedValues] Selected value keys shared by nested groups.
+		* @param {AbortSignal} [options.signal] The current remote search.
 		*/
-		#renderResults(results, container = this.#itemsList, selectedValues = new Set(normalizeValues(this.#value).map(String))) {
+		#renderResults(results, { container = this.#itemsList, selectedValues = new Set(normalizeValues(this.#value).map(String)), signal } = {}) {
 			for (const item of results) {
-				const element = item.children ? this.#renderGroup(item, selectedValues) : this.#renderItem(item, selectedValues.has(String(item.value)));
-				if (!this.node) return;
+				const element = item.children ? this.#renderGroup(item, selectedValues, signal) : this.#renderItem(item, selectedValues.has(String(item.value)));
+				if (!this.node || signal?.aborted) return;
 				_fr0st_query.default.append(container, element);
 			}
 			if (container !== this.#itemsList) return;
@@ -1169,10 +1189,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				const element = this.#lookup.get(String(entry)).element;
 				if (!_fr0st_query.default.containsNode(this.node, element)) _fr0st_query.default.append(this.node, element);
 			}
-			const selected = new Set(values.map(String));
-			const options = _fr0st_query.default.getProperty(this.node, "options");
-			for (const option of options) _fr0st_query.default.setProperty(option, { selected: selected.has(_fr0st_query.default.getValue(option)) });
-			if (!values.length) _fr0st_query.default.setProperty(this.node, { selectedIndex: -1 });
+			_fr0st_query.default.setSelectedValues(this.node, values);
+			if (this.options.getResults) this.#pruneRemoteOptions();
 			this.#refresh();
 			if (!this.node) return;
 			if (records.length && _fr0st_query.default.is(this.node, ":disabled")) {
