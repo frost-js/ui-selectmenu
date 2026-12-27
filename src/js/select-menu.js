@@ -505,7 +505,9 @@ export default class SelectMenu extends BaseComponent {
 
         this.#createPopper();
 
-        $.css(this.#menuNode, 'opacity');
+        if (!window.CSSStartingStyleRule) {
+            $.css(this.#menuNode, 'opacity');
+        }
         $.addClass(this.#menuNode, 'show');
 
         waitForTransition(this.#menuNode, ['opacity']).then(() => {

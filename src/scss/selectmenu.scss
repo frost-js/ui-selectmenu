@@ -170,6 +170,15 @@
     }
 }
 
+/* clean-css ignore:start */
+@starting-style {
+    .selectmenu-menu.show {
+        opacity: 0;
+    }
+}
+
+/* clean-css ignore:end */
+
 .selectmenu-items {
     margin: 0;
     overflow: auto;

@@ -494,7 +494,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#load();
 			if (!this.node) return;
 			this.#createPopper();
-			_fr0st_query.default.css(this.#menuNode, "opacity");
+			if (!window.CSSStartingStyleRule) _fr0st_query.default.css(this.#menuNode, "opacity");
 			_fr0st_query.default.addClass(this.#menuNode, "show");
 			(0, _fr0st_ui.waitForTransition)(this.#menuNode, ["opacity"]).then(() => {
 				if (this.node && id === this.#transitionId) _fr0st_query.default.triggerEvent(this.node, "shown.ui.selectmenu");

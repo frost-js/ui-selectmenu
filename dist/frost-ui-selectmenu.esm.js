@@ -463,7 +463,7 @@ var SelectMenu = class extends BaseComponent {
 		this.#load();
 		if (!this.node) return;
 		this.#createPopper();
-		$.css(this.#menuNode, "opacity");
+		if (!window.CSSStartingStyleRule) $.css(this.#menuNode, "opacity");
 		$.addClass(this.#menuNode, "show");
 		waitForTransition(this.#menuNode, ["opacity"]).then(() => {
 			if (this.node && id === this.#transitionId) $.triggerEvent(this.node, "shown.ui.selectmenu");
