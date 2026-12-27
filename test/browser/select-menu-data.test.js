@@ -23,6 +23,28 @@ test.describe('SelectMenu remote results', () => {
         });
     });
 
+    test('reports a renderer failure without partial results or a loading error', async ({ page }) => {
+        await page.evaluate(() => {
+            const node = document.querySelector('#select');
+            $.addEvent(node, 'rendererror.ui.selectmenu', (event) => window.failure = event.detail.error.message);
+            UI.SelectMenu.init(node, {
+                minSearch: 0,
+                debounce: 0,
+                getResults: () => ({ results: [{ value: 'a', text: 'Apple' }, { value: 'b', text: 'Banana' }] }),
+                renderResult(item) {
+                    const text = item.text ?? item;
+                    if (text === 'Banana') {
+                        throw new Error('Invalid renderer');
+                    }
+                    return text;
+                },
+            }).show();
+        });
+        await expect.poll(() => page.evaluate(() => window.failure)).toBe('Invalid renderer');
+        await expect(page.getByRole('option')).toHaveCount(0);
+        await expect(page.getByRole('status')).toHaveCount(0);
+    });
+
     test.describe('responses', () => {
         for (const multiple of [false, true]) {
             test(`refreshes selected labels from search responses without changing values (multiple=${multiple})`, async ({ page }) => {
@@ -147,7 +169,7 @@ test.describe('SelectMenu remote results', () => {
             await expect(page.locator('#select option[value="a"]')).toBeDisabled();
         });
 
-        for (const failure of ['throw', 'reject']) {
+        for (const failure of ['throw', 'reject', 'malformed']) {
             test(`preserves the previous selection on a value lookup ${failure}`, async ({ page }) => {
                 await page.evaluate((failure) => {
                     const instance = UI.SelectMenu.init($.findOne('#select'), {
@@ -167,7 +189,7 @@ test.describe('SelectMenu remote results', () => {
     });
 
     test.describe('errors and retry', () => {
-        for (const failure of ['throw', 'reject']) {
+        for (const failure of ['throw', 'reject', 'malformed']) {
             test(`shows an error after a search ${failure} and allows retry`, async ({ page }) => {
                 await page.evaluate((failure) => {
                     let first = true;
@@ -178,6 +200,9 @@ test.describe('SelectMenu remote results', () => {
                                 first = false;
                                 if (failure === 'throw') {
                                     throw new Error('Unavailable');
+                                }
+                                if (failure === 'malformed') {
+                                    return { results: [{ children: [null] }] };
                                 }
                                 return Promise.reject(new Error('Unavailable'));
                             }

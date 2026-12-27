@@ -399,6 +399,7 @@ Events originate on the original select:
 
 | Event | Description |
 | --- | --- |
+| `rendererror.ui.selectmenu` | Remote rendering failed. Partial results are cleared and `event.detail.error` contains the original error. |
 | `change.ui.selectmenu` | User selection, clearing, chip removal, or Backspace changed the value. |
 | `show.ui.selectmenu` | Before opening; cancel with `event.preventDefault()`. |
 | `shown.ui.selectmenu` | Opening transition completed. |

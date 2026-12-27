@@ -70,3 +70,14 @@ export function normalizeValues(value) {
 
     return [...new Map(entries).values()];
 }
+
+/**
+ * Rejects malformed pages before updating the selection lookup or rendering any groups.
+ * @param {*} items The remote results.
+ * @returns {boolean} Whether each entry is an option or a valid group.
+ */
+export function validResults(items) {
+    return Array.isArray(items) && items.every((item) =>
+        $._isObject(item) && (item.children === undefined || item.children === null || validResults(item.children)),
+    );
+}
