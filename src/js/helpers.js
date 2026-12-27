@@ -1,18 +1,6 @@
-/** @import { SelectMenuPendingResults, SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
+/** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 
 import $ from '@fr0st/query';
-
-/**
- * Calls the provider's optional cancellation hook.
- * @param {SelectMenuPendingResults|null|undefined} result The pending result.
- */
-export function cancelResult(result) {
-    try {
-        result?.cancel?.();
-    } catch {
-        // A throwing hook must not interrupt cleanup or leave a rejection unobserved.
-    }
-}
 
 /**
  * Copies public item data without exposing internal DOM nodes.
@@ -32,16 +20,6 @@ export function cloneItem(item) {
     }
 
     return copy;
-}
-
-/**
- * Checks whether a node is the parent itself or one of its descendants.
- * @param {Node} parent The parent node.
- * @param {Node|null} node The node to check.
- * @returns {boolean} Whether the parent contains the node.
- */
-export function containsNode(parent, node) {
-    return Boolean(node) && ($.isSame(parent, node) || $.hasDescendent(parent, node));
 }
 
 /**
@@ -77,18 +55,6 @@ export function getDomData(node) {
                 element: child,
             };
         });
-}
-
-/**
- * Normalizes text for case- and accent-insensitive matching and sorting.
- * @param {string} value The text to normalize.
- * @returns {string} The normalized text.
- */
-export function normalizeText(value) {
-    return value
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
 }
 
 /**

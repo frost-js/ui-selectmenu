@@ -1,17 +1,8 @@
-import { BaseComponent, Popper, generateId, initComponent, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, ProviderRequest, createMenuPopper, generateId, initComponent, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
 // src/js/helpers.js
-/** @import { SelectMenuPendingResults, SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
-/**
-* Calls the provider's optional cancellation hook.
-* @param {SelectMenuPendingResults|null|undefined} result The pending result.
-*/
-function cancelResult(result) {
-	try {
-		result?.cancel?.();
-	} catch {}
-}
+/** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 /**
 * Copies public item data without exposing internal DOM nodes.
 * @param {SelectMenuItem} item The internal item.
@@ -23,15 +14,6 @@ function cloneItem(item) {
 	const copy = $._extend({}, data);
 	if (children) copy.children = children.map(cloneItem);
 	return copy;
-}
-/**
-* Checks whether a node is the parent itself or one of its descendants.
-* @param {Node} parent The parent node.
-* @param {Node|null} node The node to check.
-* @returns {boolean} Whether the parent contains the node.
-*/
-function containsNode(parent, node) {
-	return Boolean(node) && ($.isSame(parent, node) || $.hasDescendent(parent, node));
 }
 /**
 * Gets all leaf items from a grouped result set.
@@ -61,14 +43,6 @@ function getDomData(node) {
 			element: child
 		};
 	});
-}
-/**
-* Normalizes text for case- and accent-insensitive matching and sorting.
-* @param {string} value The text to normalize.
-* @returns {string} The normalized text.
-*/
-function normalizeText(value) {
-	return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 /**
 * Normalizes scalar and array values using native select string keys.
@@ -229,12 +203,12 @@ var SelectMenu = class extends BaseComponent {
 		renderSelection: (data) => data.text,
 		sanitize: (input) => $.sanitize(input),
 		isMatch(data, term) {
-			return normalizeText(data.text).includes(normalizeText(term));
+			return $._normalizeText(data.text).includes($._normalizeText(term));
 		},
 		sortResults(a, b, term) {
-			const aNormalized = normalizeText(a.text);
-			const bNormalized = normalizeText(b.text);
-			const termNormalized = normalizeText(term);
+			const aNormalized = $._normalizeText(a.text);
+			const bNormalized = $._normalizeText(b.text);
+			const termNormalized = $._normalizeText(term);
 			return aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized) || aNormalized.localeCompare(bNormalized);
 		},
 		maxSelections: 0,
@@ -272,8 +246,7 @@ var SelectMenu = class extends BaseComponent {
 	#open = false;
 	#placeholderText;
 	#popper = null;
-	#request = null;
-	#requestId = 0;
+	#request = new ProviderRequest();
 	#resetTimers = /* @__PURE__ */ new Set();
 	#scrollHandler = null;
 	#searchInput = null;
@@ -282,8 +255,7 @@ var SelectMenu = class extends BaseComponent {
 	#toggle = null;
 	#transitionId = 0;
 	#value = null;
-	#valueRequest = null;
-	#valueRequestId = 0;
+	#valueRequest = new ProviderRequest();
 	/**
 	* Creates a SelectMenu.
 	* @param {HTMLSelectElement} node The native select.
@@ -462,8 +434,8 @@ var SelectMenu = class extends BaseComponent {
 		$.show(this.#menuNode);
 		this.#load();
 		if (!this.node) return;
-		this.#createPopper();
-		if (!window.CSSStartingStyleRule) $.css(this.#menuNode, "opacity");
+		this.#popper ??= createMenuPopper(this.#menuNode, this.#toggle, this.options);
+		if (!supportsStartingStyle) $.css(this.#menuNode, "opacity");
 		$.addClass(this.#menuNode, "show");
 		waitForTransition(this.#menuNode, ["opacity"]).then(() => {
 			if (this.node && id === this.#transitionId) $.triggerEvent(this.node, "shown.ui.selectmenu");
@@ -489,26 +461,16 @@ var SelectMenu = class extends BaseComponent {
 	* @returns {boolean} Whether cancellation left the component active without a newer request.
 	*/
 	#cancelSearch() {
-		const id = ++this.#requestId;
 		this.#loadResults?.cancel();
-		const request = this.#request;
-		this.#request = null;
 		this.#loading = false;
-		request?.controller.abort();
-		cancelResult(request?.result);
-		return Boolean(this.node && !this.#disposing && id === this.#requestId);
+		return this.#request.cancel() && Boolean(this.node && !this.#disposing);
 	}
 	/**
 	* Cancels a pending value lookup and invalidates its response.
 	* @returns {boolean} Whether cancellation left the component active without a newer request.
 	*/
 	#cancelValueRequest() {
-		const id = ++this.#valueRequestId;
-		const request = this.#valueRequest;
-		this.#valueRequest = null;
-		request?.controller.abort();
-		cancelResult(request?.result);
-		return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
+		return this.#valueRequest.cancel() && Boolean(this.node && !this.#disposing);
 	}
 	/**
 	* Clears result nodes and their active descendant references.
@@ -517,29 +479,6 @@ var SelectMenu = class extends BaseComponent {
 		this.#focusItem(null);
 		this.#activeItems = [];
 		$.empty(this.#itemsList);
-	}
-	/**
-	* Creates the menu Popper when positioning is first needed.
-	*/
-	#createPopper() {
-		if (this.#popper) return;
-		const options = {
-			reference: this.#toggle,
-			placement: this.options.placement,
-			position: this.options.position,
-			fixed: this.options.fixed,
-			spacing: this.options.spacing,
-			minContact: this.options.minContact
-		};
-		if (this.options.fullWidth) options.beforeUpdate = (node, reference) => {
-			const width = `${$.width(reference, { boxSize: $.BORDER_BOX })}px`;
-			$.setStyle(node, {
-				width,
-				minWidth: width,
-				maxWidth: width
-			});
-		};
-		this.#popper = new Popper(this.#menuNode, options);
 	}
 	/**
 	* Attaches control events and native form synchronization.
@@ -564,12 +503,12 @@ var SelectMenu = class extends BaseComponent {
 			this.#resetTimers.add(timer);
 		});
 		this.listen(this.node.ownerDocument, "mousedown.ui.selectmenu", (event) => {
-			if (this.#open && !containsNode(this.#container, event.target) && !containsNode(this.#menuNode, event.target)) this.hide();
+			if (this.#open && !$.containsNode(this.#container, event.target) && !$.containsNode(this.#menuNode, event.target)) this.hide();
 		});
 		$.addEvent([this.#container, this.#menuNode], "focusin.ui.selectmenu", () => this.#refreshFocus());
 		$.addEvent([this.#container, this.#menuNode], "focusout.ui.selectmenu", () => {
 			queueMicrotask(() => {
-				if (this.node && this.#open && !containsNode(this.#container, this.node.ownerDocument.activeElement) && !containsNode(this.#menuNode, this.node.ownerDocument.activeElement)) this.hide();
+				if (this.node && this.#open && !$.containsNode(this.#container, this.node.ownerDocument.activeElement) && !$.containsNode(this.#menuNode, this.node.ownerDocument.activeElement)) this.hide();
 				if (this.node) this.#refreshFocus();
 			});
 		});
@@ -710,21 +649,13 @@ var SelectMenu = class extends BaseComponent {
 	* @returns {Promise<void>} Resolves when the request settles.
 	*/
 	async #fetchResults(request, id, focusedValue) {
-		if (!this.node || id !== this.#requestId) return;
-		const controller = new window.AbortController();
-		const pending = {
-			controller,
-			result: null
-		};
-		this.#request = pending;
+		if (!this.node || id !== this.#request.generation) return;
 		try {
-			pending.result = this.options.getResults({
+			const response = await this.#request.start((signal) => this.options.getResults({
 				...request,
-				signal: controller.signal
-			});
-			if (controller.signal.aborted) cancelResult(pending.result);
-			const response = await pending.result;
-			if (!this.node || id !== this.#requestId) return;
+				signal
+			}));
+			if (!this.node || id !== this.#request.generation) return;
 			const data = this.#parseData(response.results);
 			if (!request.offset) {
 				this.#clearResults();
@@ -734,20 +665,20 @@ var SelectMenu = class extends BaseComponent {
 				this.#data.push(...data);
 			}
 			this.#refresh();
-			if (!this.node || id !== this.#requestId) return;
+			if (!this.node || id !== this.#request.generation) return;
 			this.#showMore = Boolean(response.showMore) && data.length > 0;
 			this.#renderResults(data);
-			if (!this.node || id !== this.#requestId) return;
+			if (!this.node || id !== this.#request.generation) return;
 			this.#restoreFocus(focusedValue);
 			if (this.#showMore && $.height(this.#itemsList, { boxSize: $.SCROLL_BOX }) <= $.height(this.#itemsList)) this.#scrollHandler();
 		} catch {
-			if (this.node && id === this.#requestId) {
+			if (this.node && id === this.#request.generation) {
 				$.remove($.children(this.#itemsList, "[role=\"status\"]"));
 				this.#renderInfo(this.options.lang.error);
 			}
 		} finally {
-			if (this.node && id === this.#requestId) {
-				this.#request = null;
+			if (this.node && id === this.#request.generation) {
+				this.#request.finish(id);
 				this.#loading = false;
 				this.update();
 			}
@@ -760,25 +691,17 @@ var SelectMenu = class extends BaseComponent {
 	* @returns {Promise<void>} Resolves when the lookup settles.
 	*/
 	async #fetchValue(value, id) {
-		const controller = new window.AbortController();
-		const pending = {
-			controller,
-			result: null
-		};
-		this.#valueRequest = pending;
 		try {
-			pending.result = this.options.getResults({
+			const response = await this.#valueRequest.start((signal) => this.options.getResults({
 				value,
-				signal: controller.signal
-			});
-			if (controller.signal.aborted) cancelResult(pending.result);
-			const response = await pending.result;
-			if (this.node && id === this.#valueRequestId) {
+				signal
+			}));
+			if (this.node && id === this.#valueRequest.generation) {
 				this.#parseData(response.results);
 				this.#setValue(value);
 			}
 		} catch {} finally {
-			if (this.node && id === this.#valueRequestId) this.#valueRequest = null;
+			if (this.node && id === this.#valueRequest.generation) this.#valueRequest.finish(id);
 		}
 	}
 	/**
@@ -826,7 +749,7 @@ var SelectMenu = class extends BaseComponent {
 			this.#loadResults(term ? {
 				offset,
 				term
-			} : { offset }, this.#requestId, focusedValue);
+			} : { offset }, this.#request.generation, focusedValue);
 		} else {
 			this.#renderResults(this.#getLocalResults(term));
 			this.#restoreFocus(focusedValue);
@@ -844,7 +767,7 @@ var SelectMenu = class extends BaseComponent {
 			this.#setValue(value);
 			return;
 		}
-		const id = this.#valueRequestId;
+		const id = this.#valueRequest.generation;
 		const requested = this.#multiple ? values : values[0] ?? null;
 		this.#fetchValue(requested, id);
 	}
@@ -916,8 +839,7 @@ var SelectMenu = class extends BaseComponent {
 	* Keeps UI input focus styling active for the control and its menu.
 	*/
 	#refreshFocus() {
-		if (!$.is(this.node, ":disabled") && (this.#open || containsNode(this.#container, this.node.ownerDocument.activeElement))) $.addClass(this.#toggle, this.constructor.classes.focus);
-		else $.removeClass(this.#toggle, this.constructor.classes.focus);
+		syncMenuFocus(this.node, this.#container, this.#toggle, this.#open, this.constructor.classes.focus);
 	}
 	/**
 	* Rebuilds selected chips while retaining the multiple search input.
@@ -1192,11 +1114,7 @@ var SelectMenu = class extends BaseComponent {
 	* @param {string|null} value The option value key.
 	*/
 	#restoreFocus(value) {
-		const element = this.#activeItems.find((item) => $.getAttribute(item, "data-ui-value") === value);
-		if (element) {
-			this.#focusItem(element);
-			$._callDomMethod(element, "scrollIntoView", { block: "nearest" });
-		}
+		restoreMenuFocus(this.#activeItems, value, (element) => this.#focusItem(element));
 	}
 	/**
 	* Applies a user selection and emits change only for an effective change.
@@ -1233,7 +1151,7 @@ var SelectMenu = class extends BaseComponent {
 		this.#value = this.#multiple ? values : values[0] ?? null;
 		for (const entry of values) {
 			const element = this.#lookup.get(String(entry)).element;
-			if (!containsNode(this.node, element)) $.append(this.node, element);
+			if (!$.containsNode(this.node, element)) $.append(this.node, element);
 		}
 		const selected = new Set(values.map(String));
 		const options = $.getProperty(this.node, "options");
@@ -1252,19 +1170,7 @@ var SelectMenu = class extends BaseComponent {
 	* Sizes the multiple search input to its text.
 	*/
 	#updateSearchWidth() {
-		if (!this.#multiple) return;
-		const span = $.create("span", {
-			text: $.getValue(this.#searchInput),
-			style: {
-				position: "absolute",
-				visibility: "hidden",
-				font: $.css(this.#searchInput, "font"),
-				whiteSpace: "pre"
-			}
-		});
-		$.append(this.node.ownerDocument.body, span);
-		$.setStyle(this.#searchInput, "width", `${$.width(span) + 2}px`);
-		$.remove(span);
+		if (this.#multiple) sizeInputToContent(this.#searchInput);
 	}
 };
 

@@ -33,16 +33,7 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 _fr0st_query = __toESM(_fr0st_query, 1);
 
 // src/js/helpers.js
-/** @import { SelectMenuPendingResults, SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
-	/**
-	* Calls the provider's optional cancellation hook.
-	* @param {SelectMenuPendingResults|null|undefined} result The pending result.
-	*/
-	function cancelResult(result) {
-		try {
-			result?.cancel?.();
-		} catch {}
-	}
+/** @import { SelectMenuItem, SelectMenuValue } from './select-menu.js'; */
 	/**
 	* Copies public item data without exposing internal DOM nodes.
 	* @param {SelectMenuItem} item The internal item.
@@ -54,15 +45,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		const copy = _fr0st_query.default._extend({}, data);
 		if (children) copy.children = children.map(cloneItem);
 		return copy;
-	}
-	/**
-	* Checks whether a node is the parent itself or one of its descendants.
-	* @param {Node} parent The parent node.
-	* @param {Node|null} node The node to check.
-	* @returns {boolean} Whether the parent contains the node.
-	*/
-	function containsNode(parent, node) {
-		return Boolean(node) && (_fr0st_query.default.isSame(parent, node) || _fr0st_query.default.hasDescendent(parent, node));
 	}
 	/**
 	* Gets all leaf items from a grouped result set.
@@ -92,14 +74,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				element: child
 			};
 		});
-	}
-	/**
-	* Normalizes text for case- and accent-insensitive matching and sorting.
-	* @param {string} value The text to normalize.
-	* @returns {string} The normalized text.
-	*/
-	function normalizeText(value) {
-		return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 	}
 	/**
 	* Normalizes scalar and array values using native select string keys.
@@ -260,12 +234,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			renderSelection: (data) => data.text,
 			sanitize: (input) => _fr0st_query.default.sanitize(input),
 			isMatch(data, term) {
-				return normalizeText(data.text).includes(normalizeText(term));
+				return _fr0st_query.default._normalizeText(data.text).includes(_fr0st_query.default._normalizeText(term));
 			},
 			sortResults(a, b, term) {
-				const aNormalized = normalizeText(a.text);
-				const bNormalized = normalizeText(b.text);
-				const termNormalized = normalizeText(term);
+				const aNormalized = _fr0st_query.default._normalizeText(a.text);
+				const bNormalized = _fr0st_query.default._normalizeText(b.text);
+				const termNormalized = _fr0st_query.default._normalizeText(term);
 				return aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized) || aNormalized.localeCompare(bNormalized);
 			},
 			maxSelections: 0,
@@ -303,8 +277,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#open = false;
 		#placeholderText;
 		#popper = null;
-		#request = null;
-		#requestId = 0;
+		#request = new _fr0st_ui.ProviderRequest();
 		#resetTimers = /* @__PURE__ */ new Set();
 		#scrollHandler = null;
 		#searchInput = null;
@@ -313,8 +286,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#toggle = null;
 		#transitionId = 0;
 		#value = null;
-		#valueRequest = null;
-		#valueRequestId = 0;
+		#valueRequest = new _fr0st_ui.ProviderRequest();
 		/**
 		* Creates a SelectMenu.
 		* @param {HTMLSelectElement} node The native select.
@@ -493,8 +465,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			_fr0st_query.default.show(this.#menuNode);
 			this.#load();
 			if (!this.node) return;
-			this.#createPopper();
-			if (!window.CSSStartingStyleRule) _fr0st_query.default.css(this.#menuNode, "opacity");
+			this.#popper ??= (0, _fr0st_ui.createMenuPopper)(this.#menuNode, this.#toggle, this.options);
+			if (!_fr0st_ui.supportsStartingStyle) _fr0st_query.default.css(this.#menuNode, "opacity");
 			_fr0st_query.default.addClass(this.#menuNode, "show");
 			(0, _fr0st_ui.waitForTransition)(this.#menuNode, ["opacity"]).then(() => {
 				if (this.node && id === this.#transitionId) _fr0st_query.default.triggerEvent(this.node, "shown.ui.selectmenu");
@@ -520,26 +492,16 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {boolean} Whether cancellation left the component active without a newer request.
 		*/
 		#cancelSearch() {
-			const id = ++this.#requestId;
 			this.#loadResults?.cancel();
-			const request = this.#request;
-			this.#request = null;
 			this.#loading = false;
-			request?.controller.abort();
-			cancelResult(request?.result);
-			return Boolean(this.node && !this.#disposing && id === this.#requestId);
+			return this.#request.cancel() && Boolean(this.node && !this.#disposing);
 		}
 		/**
 		* Cancels a pending value lookup and invalidates its response.
 		* @returns {boolean} Whether cancellation left the component active without a newer request.
 		*/
 		#cancelValueRequest() {
-			const id = ++this.#valueRequestId;
-			const request = this.#valueRequest;
-			this.#valueRequest = null;
-			request?.controller.abort();
-			cancelResult(request?.result);
-			return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
+			return this.#valueRequest.cancel() && Boolean(this.node && !this.#disposing);
 		}
 		/**
 		* Clears result nodes and their active descendant references.
@@ -548,29 +510,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#focusItem(null);
 			this.#activeItems = [];
 			_fr0st_query.default.empty(this.#itemsList);
-		}
-		/**
-		* Creates the menu Popper when positioning is first needed.
-		*/
-		#createPopper() {
-			if (this.#popper) return;
-			const options = {
-				reference: this.#toggle,
-				placement: this.options.placement,
-				position: this.options.position,
-				fixed: this.options.fixed,
-				spacing: this.options.spacing,
-				minContact: this.options.minContact
-			};
-			if (this.options.fullWidth) options.beforeUpdate = (node, reference) => {
-				const width = `${_fr0st_query.default.width(reference, { boxSize: _fr0st_query.default.BORDER_BOX })}px`;
-				_fr0st_query.default.setStyle(node, {
-					width,
-					minWidth: width,
-					maxWidth: width
-				});
-			};
-			this.#popper = new _fr0st_ui.Popper(this.#menuNode, options);
 		}
 		/**
 		* Attaches control events and native form synchronization.
@@ -595,12 +534,12 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#resetTimers.add(timer);
 			});
 			this.listen(this.node.ownerDocument, "mousedown.ui.selectmenu", (event) => {
-				if (this.#open && !containsNode(this.#container, event.target) && !containsNode(this.#menuNode, event.target)) this.hide();
+				if (this.#open && !_fr0st_query.default.containsNode(this.#container, event.target) && !_fr0st_query.default.containsNode(this.#menuNode, event.target)) this.hide();
 			});
 			_fr0st_query.default.addEvent([this.#container, this.#menuNode], "focusin.ui.selectmenu", () => this.#refreshFocus());
 			_fr0st_query.default.addEvent([this.#container, this.#menuNode], "focusout.ui.selectmenu", () => {
 				queueMicrotask(() => {
-					if (this.node && this.#open && !containsNode(this.#container, this.node.ownerDocument.activeElement) && !containsNode(this.#menuNode, this.node.ownerDocument.activeElement)) this.hide();
+					if (this.node && this.#open && !_fr0st_query.default.containsNode(this.#container, this.node.ownerDocument.activeElement) && !_fr0st_query.default.containsNode(this.#menuNode, this.node.ownerDocument.activeElement)) this.hide();
 					if (this.node) this.#refreshFocus();
 				});
 			});
@@ -741,21 +680,13 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {Promise<void>} Resolves when the request settles.
 		*/
 		async #fetchResults(request, id, focusedValue) {
-			if (!this.node || id !== this.#requestId) return;
-			const controller = new window.AbortController();
-			const pending = {
-				controller,
-				result: null
-			};
-			this.#request = pending;
+			if (!this.node || id !== this.#request.generation) return;
 			try {
-				pending.result = this.options.getResults({
+				const response = await this.#request.start((signal) => this.options.getResults({
 					...request,
-					signal: controller.signal
-				});
-				if (controller.signal.aborted) cancelResult(pending.result);
-				const response = await pending.result;
-				if (!this.node || id !== this.#requestId) return;
+					signal
+				}));
+				if (!this.node || id !== this.#request.generation) return;
 				const data = this.#parseData(response.results);
 				if (!request.offset) {
 					this.#clearResults();
@@ -765,20 +696,20 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					this.#data.push(...data);
 				}
 				this.#refresh();
-				if (!this.node || id !== this.#requestId) return;
+				if (!this.node || id !== this.#request.generation) return;
 				this.#showMore = Boolean(response.showMore) && data.length > 0;
 				this.#renderResults(data);
-				if (!this.node || id !== this.#requestId) return;
+				if (!this.node || id !== this.#request.generation) return;
 				this.#restoreFocus(focusedValue);
 				if (this.#showMore && _fr0st_query.default.height(this.#itemsList, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#itemsList)) this.#scrollHandler();
 			} catch {
-				if (this.node && id === this.#requestId) {
+				if (this.node && id === this.#request.generation) {
 					_fr0st_query.default.remove(_fr0st_query.default.children(this.#itemsList, "[role=\"status\"]"));
 					this.#renderInfo(this.options.lang.error);
 				}
 			} finally {
-				if (this.node && id === this.#requestId) {
-					this.#request = null;
+				if (this.node && id === this.#request.generation) {
+					this.#request.finish(id);
 					this.#loading = false;
 					this.update();
 				}
@@ -791,25 +722,17 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {Promise<void>} Resolves when the lookup settles.
 		*/
 		async #fetchValue(value, id) {
-			const controller = new window.AbortController();
-			const pending = {
-				controller,
-				result: null
-			};
-			this.#valueRequest = pending;
 			try {
-				pending.result = this.options.getResults({
+				const response = await this.#valueRequest.start((signal) => this.options.getResults({
 					value,
-					signal: controller.signal
-				});
-				if (controller.signal.aborted) cancelResult(pending.result);
-				const response = await pending.result;
-				if (this.node && id === this.#valueRequestId) {
+					signal
+				}));
+				if (this.node && id === this.#valueRequest.generation) {
 					this.#parseData(response.results);
 					this.#setValue(value);
 				}
 			} catch {} finally {
-				if (this.node && id === this.#valueRequestId) this.#valueRequest = null;
+				if (this.node && id === this.#valueRequest.generation) this.#valueRequest.finish(id);
 			}
 		}
 		/**
@@ -857,7 +780,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#loadResults(term ? {
 					offset,
 					term
-				} : { offset }, this.#requestId, focusedValue);
+				} : { offset }, this.#request.generation, focusedValue);
 			} else {
 				this.#renderResults(this.#getLocalResults(term));
 				this.#restoreFocus(focusedValue);
@@ -875,7 +798,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#setValue(value);
 				return;
 			}
-			const id = this.#valueRequestId;
+			const id = this.#valueRequest.generation;
 			const requested = this.#multiple ? values : values[0] ?? null;
 			this.#fetchValue(requested, id);
 		}
@@ -947,8 +870,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* Keeps UI input focus styling active for the control and its menu.
 		*/
 		#refreshFocus() {
-			if (!_fr0st_query.default.is(this.node, ":disabled") && (this.#open || containsNode(this.#container, this.node.ownerDocument.activeElement))) _fr0st_query.default.addClass(this.#toggle, this.constructor.classes.focus);
-			else _fr0st_query.default.removeClass(this.#toggle, this.constructor.classes.focus);
+			(0, _fr0st_ui.syncMenuFocus)(this.node, this.#container, this.#toggle, this.#open, this.constructor.classes.focus);
 		}
 		/**
 		* Rebuilds selected chips while retaining the multiple search input.
@@ -1223,11 +1145,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {string|null} value The option value key.
 		*/
 		#restoreFocus(value) {
-			const element = this.#activeItems.find((item) => _fr0st_query.default.getAttribute(item, "data-ui-value") === value);
-			if (element) {
-				this.#focusItem(element);
-				_fr0st_query.default._callDomMethod(element, "scrollIntoView", { block: "nearest" });
-			}
+			(0, _fr0st_ui.restoreMenuFocus)(this.#activeItems, value, (element) => this.#focusItem(element));
 		}
 		/**
 		* Applies a user selection and emits change only for an effective change.
@@ -1264,7 +1182,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#value = this.#multiple ? values : values[0] ?? null;
 			for (const entry of values) {
 				const element = this.#lookup.get(String(entry)).element;
-				if (!containsNode(this.node, element)) _fr0st_query.default.append(this.node, element);
+				if (!_fr0st_query.default.containsNode(this.node, element)) _fr0st_query.default.append(this.node, element);
 			}
 			const selected = new Set(values.map(String));
 			const options = _fr0st_query.default.getProperty(this.node, "options");
@@ -1283,19 +1201,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* Sizes the multiple search input to its text.
 		*/
 		#updateSearchWidth() {
-			if (!this.#multiple) return;
-			const span = _fr0st_query.default.create("span", {
-				text: _fr0st_query.default.getValue(this.#searchInput),
-				style: {
-					position: "absolute",
-					visibility: "hidden",
-					font: _fr0st_query.default.css(this.#searchInput, "font"),
-					whiteSpace: "pre"
-				}
-			});
-			_fr0st_query.default.append(this.node.ownerDocument.body, span);
-			_fr0st_query.default.setStyle(this.#searchInput, "width", `${_fr0st_query.default.width(span) + 2}px`);
-			_fr0st_query.default.remove(span);
+			if (this.#multiple) (0, _fr0st_ui.sizeInputToContent)(this.#searchInput);
 		}
 	};
 

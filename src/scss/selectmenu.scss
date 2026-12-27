@@ -107,6 +107,11 @@
     outline: 0;
     background: transparent;
     border: 0;
+
+    @supports (field-sizing: content) {
+        width: auto;
+        field-sizing: content;
+    }
 }
 
 .selectmenu-placeholder {

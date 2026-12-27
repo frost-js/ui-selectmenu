@@ -12,6 +12,32 @@ test.describe('SelectMenu styles', () => {
         });
     });
 
+    for (const fallback of [false, true]) {
+        test(`sizes the search input to its text (fallback=${fallback})`, async ({ page }) => {
+            if (fallback) {
+                await page.addStyleTag({ content: '.selectmenu-multi-input { field-sizing: fixed; }' });
+            }
+
+            await page.evaluate(() => {
+                const select = $.findOne('#select');
+                select.multiple = true;
+                UI.SelectMenu.init(select, { minSearch: 100 });
+            });
+            const input = page.locator('.selectmenu-multi-input');
+            const initial = (await input.boundingBox()).width;
+            await input.fill('Test sample');
+            expect((await input.boundingBox()).width).toBeGreaterThan(initial);
+
+            const native = !fallback && await page.evaluate(() => CSS.supports('field-sizing', 'content'));
+            expect(await input.evaluate((node) => node.style.width === '')).toBe(native);
+
+            await input.fill('A'.repeat(100));
+            expect((await input.boundingBox()).width).toBeLessThanOrEqual(260);
+            await input.fill('');
+            expect((await input.boundingBox()).width).toBe(initial);
+        });
+    }
+
     test.describe('control sizing', () => {
         for (const style of ['filled', 'outline']) {
             for (const { size, fontSize } of [

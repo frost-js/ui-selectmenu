@@ -1,8 +1,8 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, generateId, Popper, waitForTransition } from '@fr0st/ui';
-import { cancelResult, cloneItem, containsNode, flattenItems, getDomData, normalizeText, normalizeValues } from './helpers.js';
+import { BaseComponent, createMenuPopper, generateId, ProviderRequest, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from '@fr0st/ui';
+import { cloneItem, flattenItems, getDomData, normalizeValues } from './helpers.js';
 
 const window = $.getWindow();
 
@@ -166,12 +166,12 @@ export default class SelectMenu extends BaseComponent {
         renderSelection: (data) => data.text,
         sanitize: (input) => $.sanitize(input),
         isMatch(data, term) {
-            return normalizeText(data.text).includes(normalizeText(term));
+            return $._normalizeText(data.text).includes($._normalizeText(term));
         },
         sortResults(a, b, term) {
-            const aNormalized = normalizeText(a.text);
-            const bNormalized = normalizeText(b.text);
-            const termNormalized = normalizeText(term);
+            const aNormalized = $._normalizeText(a.text);
+            const bNormalized = $._normalizeText(b.text);
+            const termNormalized = $._normalizeText(term);
             const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
 
             return diff || aNormalized.localeCompare(bNormalized);
@@ -212,8 +212,7 @@ export default class SelectMenu extends BaseComponent {
     #open = false;
     #placeholderText;
     #popper = null;
-    #request = null;
-    #requestId = 0;
+    #request = new ProviderRequest();
     #resetTimers = new Set();
     #scrollHandler = null;
     #searchInput = null;
@@ -222,8 +221,7 @@ export default class SelectMenu extends BaseComponent {
     #toggle = null;
     #transitionId = 0;
     #value = null;
-    #valueRequest = null;
-    #valueRequestId = 0;
+    #valueRequest = new ProviderRequest();
 
     /**
      * Creates a SelectMenu.
@@ -503,9 +501,9 @@ export default class SelectMenu extends BaseComponent {
             return;
         }
 
-        this.#createPopper();
+        this.#popper ??= createMenuPopper(this.#menuNode, this.#toggle, this.options);
 
-        if (!window.CSSStartingStyleRule) {
+        if (!supportsStartingStyle) {
             $.css(this.#menuNode, 'opacity');
         }
         $.addClass(this.#menuNode, 'show');
@@ -543,19 +541,9 @@ export default class SelectMenu extends BaseComponent {
      * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelSearch() {
-        const id = ++this.#requestId;
         this.#loadResults?.cancel();
-
-        const request = this.#request;
-        this.#request = null;
         this.#loading = false;
-
-        // Abort listeners can synchronously dispose the component or start a new request.
-        request?.controller.abort();
-
-        cancelResult(request?.result);
-
-        return Boolean(this.node && !this.#disposing && id === this.#requestId);
+        return this.#request.cancel() && Boolean(this.node && !this.#disposing);
     }
 
     /**
@@ -563,17 +551,7 @@ export default class SelectMenu extends BaseComponent {
      * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelValueRequest() {
-        const id = ++this.#valueRequestId;
-
-        const request = this.#valueRequest;
-        this.#valueRequest = null;
-
-        // Abort listeners can synchronously dispose the component or start a new request.
-        request?.controller.abort();
-
-        cancelResult(request?.result);
-
-        return Boolean(this.node && !this.#disposing && id === this.#valueRequestId);
+        return this.#valueRequest.cancel() && Boolean(this.node && !this.#disposing);
     }
 
     /**
@@ -583,34 +561,6 @@ export default class SelectMenu extends BaseComponent {
         this.#focusItem(null);
         this.#activeItems = [];
         $.empty(this.#itemsList);
-    }
-
-    /**
-     * Creates the menu Popper when positioning is first needed.
-     */
-    #createPopper() {
-        if (this.#popper) {
-            return;
-        }
-
-        const options = {
-            reference: this.#toggle,
-            placement: this.options.placement,
-            position: this.options.position,
-            fixed: this.options.fixed,
-            spacing: this.options.spacing,
-            minContact: this.options.minContact,
-        };
-
-        if (this.options.fullWidth) {
-            options.beforeUpdate = (node, reference) => {
-                const width = `${$.width(reference, { boxSize: $.BORDER_BOX })}px`;
-
-                $.setStyle(node, { width, minWidth: width, maxWidth: width });
-            };
-        }
-
-        this.#popper = new Popper(this.#menuNode, options);
     }
 
     /**
@@ -654,8 +604,8 @@ export default class SelectMenu extends BaseComponent {
         this.listen(this.node.ownerDocument, 'mousedown.ui.selectmenu', (event) => {
             if (
                 this.#open &&
-                !containsNode(this.#container, event.target) &&
-                !containsNode(this.#menuNode, event.target)
+                !$.containsNode(this.#container, event.target) &&
+                !$.containsNode(this.#menuNode, event.target)
             ) {
                 this.hide();
             }
@@ -666,8 +616,8 @@ export default class SelectMenu extends BaseComponent {
                 if (
                     this.node &&
                     this.#open &&
-                    !containsNode(this.#container, this.node.ownerDocument.activeElement) &&
-                    !containsNode(this.#menuNode, this.node.ownerDocument.activeElement)
+                    !$.containsNode(this.#container, this.node.ownerDocument.activeElement) &&
+                    !$.containsNode(this.#menuNode, this.node.ownerDocument.activeElement)
                 ) {
                     this.hide();
                 }
@@ -923,25 +873,16 @@ export default class SelectMenu extends BaseComponent {
      * @returns {Promise<void>} Resolves when the request settles.
      */
     async #fetchResults(request, id, focusedValue) {
-        if (!this.node || id !== this.#requestId) {
+        if (!this.node || id !== this.#request.generation) {
             return;
         }
 
-        const controller = new window.AbortController();
-        const pending = { controller, result: null };
-        this.#request = pending;
-
         try {
-            pending.result = this.options.getResults({ ...request, signal: controller.signal });
+            const response = await this.#request.start((signal) =>
+                this.options.getResults({ ...request, signal }),
+            );
 
-            // A provider can cancel the request before returning its cancellation hook.
-            if (controller.signal.aborted) {
-                cancelResult(pending.result);
-            }
-
-            const response = await pending.result;
-
-            if (!this.node || id !== this.#requestId) {
+            if (!this.node || id !== this.#request.generation) {
                 return;
             }
 
@@ -958,14 +899,14 @@ export default class SelectMenu extends BaseComponent {
             // Responses can update labels for values that are already selected.
             this.#refresh();
 
-            if (!this.node || id !== this.#requestId) {
+            if (!this.node || id !== this.#request.generation) {
                 return;
             }
 
             this.#showMore = Boolean(response.showMore) && data.length > 0;
             this.#renderResults(data);
 
-            if (!this.node || id !== this.#requestId) {
+            if (!this.node || id !== this.#request.generation) {
                 return;
             }
 
@@ -975,13 +916,13 @@ export default class SelectMenu extends BaseComponent {
                 this.#scrollHandler();
             }
         } catch {
-            if (this.node && id === this.#requestId) {
+            if (this.node && id === this.#request.generation) {
                 $.remove($.children(this.#itemsList, '[role="status"]'));
                 this.#renderInfo(this.options.lang.error);
             }
         } finally {
-            if (this.node && id === this.#requestId) {
-                this.#request = null;
+            if (this.node && id === this.#request.generation) {
+                this.#request.finish(id);
                 this.#loading = false;
                 this.update();
             }
@@ -995,29 +936,20 @@ export default class SelectMenu extends BaseComponent {
      * @returns {Promise<void>} Resolves when the lookup settles.
      */
     async #fetchValue(value, id) {
-        const controller = new window.AbortController();
-        const pending = { controller, result: null };
-        this.#valueRequest = pending;
-
         try {
-            pending.result = this.options.getResults({ value, signal: controller.signal });
+            const response = await this.#valueRequest.start((signal) =>
+                this.options.getResults({ value, signal }),
+            );
 
-            // A provider can cancel the request before returning its cancellation hook.
-            if (controller.signal.aborted) {
-                cancelResult(pending.result);
-            }
-
-            const response = await pending.result;
-
-            if (this.node && id === this.#valueRequestId) {
+            if (this.node && id === this.#valueRequest.generation) {
                 this.#parseData(response.results);
                 this.#setValue(value);
             }
         } catch {
             // A failed value lookup preserves the previous selection.
         } finally {
-            if (this.node && id === this.#valueRequestId) {
-                this.#valueRequest = null;
+            if (this.node && id === this.#valueRequest.generation) {
+                this.#valueRequest.finish(id);
             }
         }
     }
@@ -1095,7 +1027,7 @@ export default class SelectMenu extends BaseComponent {
         } else if (this.options.getResults) {
             this.#loading = true;
             this.#renderInfo(this.options.lang.loading);
-            this.#loadResults(term ? { offset, term } : { offset }, this.#requestId, focusedValue);
+            this.#loadResults(term ? { offset, term } : { offset }, this.#request.generation, focusedValue);
         } else {
             this.#renderResults(this.#getLocalResults(term));
             this.#restoreFocus(focusedValue);
@@ -1121,7 +1053,7 @@ export default class SelectMenu extends BaseComponent {
             return;
         }
 
-        const id = this.#valueRequestId;
+        const id = this.#valueRequest.generation;
         const requested = this.#multiple ? values : values[0] ?? null;
 
         this.#fetchValue(requested, id);
@@ -1233,14 +1165,7 @@ export default class SelectMenu extends BaseComponent {
      * Keeps UI input focus styling active for the control and its menu.
      */
     #refreshFocus() {
-        const focused = !$.is(this.node, ':disabled') &&
-            (this.#open || containsNode(this.#container, this.node.ownerDocument.activeElement));
-
-        if (focused) {
-            $.addClass(this.#toggle, this.constructor.classes.focus);
-        } else {
-            $.removeClass(this.#toggle, this.constructor.classes.focus);
-        }
+        syncMenuFocus(this.node, this.#container, this.#toggle, this.#open, this.constructor.classes.focus);
     }
 
     /**
@@ -1636,12 +1561,7 @@ export default class SelectMenu extends BaseComponent {
      * @param {string|null} value The option value key.
      */
     #restoreFocus(value) {
-        const element = this.#activeItems.find((item) => $.getAttribute(item, 'data-ui-value') === value);
-
-        if (element) {
-            this.#focusItem(element);
-            $._callDomMethod(element, 'scrollIntoView', { block: 'nearest' });
-        }
+        restoreMenuFocus(this.#activeItems, value, (element) => this.#focusItem(element));
     }
 
     /**
@@ -1722,7 +1642,7 @@ export default class SelectMenu extends BaseComponent {
         for (const entry of values) {
             const element = this.#lookup.get(String(entry)).element;
 
-            if (!containsNode(this.node, element)) {
+            if (!$.containsNode(this.node, element)) {
                 $.append(this.node, element);
             }
         }
@@ -1767,23 +1687,8 @@ export default class SelectMenu extends BaseComponent {
      * Sizes the multiple search input to its text.
      */
     #updateSearchWidth() {
-        if (!this.#multiple) {
-            return;
+        if (this.#multiple) {
+            sizeInputToContent(this.#searchInput);
         }
-
-        const span = $.create('span', {
-            text: $.getValue(this.#searchInput),
-            style: {
-                position: 'absolute',
-                visibility: 'hidden',
-                font: $.css(this.#searchInput, 'font'),
-                whiteSpace: 'pre',
-            },
-        });
-        $.append(this.node.ownerDocument.body, span);
-
-        $.setStyle(this.#searchInput, 'width', `${$.width(span) + 2}px`);
-
-        $.remove(span);
     }
 }

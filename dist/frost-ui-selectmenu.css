@@ -94,6 +94,12 @@
   background: transparent;
   border: 0;
 }
+@supports (field-sizing: content) {
+  .selectmenu-multi-input {
+    width: auto;
+    field-sizing: content;
+  }
+}
 
 .selectmenu-placeholder {
   color: var(--ui-tertiary-color);
