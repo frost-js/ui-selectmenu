@@ -798,9 +798,14 @@ export default class SelectMenu extends BaseComponent {
         this.#observer.observe(this.node, {
             attributes: true,
             attributeFilter: [
-                'disabled', 'required', 'aria-label', 'aria-labelledby',
+                'disabled',
+                'required',
+                'aria-label',
+                'aria-labelledby',
                 ...ariaAttributes,
-                'value', 'label', 'selected',
+                'value',
+                'label',
+                'selected',
             ],
             childList: nativeData,
             characterData: nativeData,

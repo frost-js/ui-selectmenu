@@ -103,7 +103,8 @@ test.describe('SelectMenu remote results', () => {
                 await page.evaluate((multiple) => {
                     $.setProperty('#select', 'multiple', multiple);
                     UI.SelectMenu.init($.findOne('#select'), {
-                        debounce: 0, getResults: window.getResults,
+                        debounce: 0,
+                        getResults: window.getResults,
                     }).setValue('a');
                     window.changes = 0;
                     $.addEvent('#select', 'change.ui.selectmenu', () => window.changes++);
@@ -128,7 +129,8 @@ test.describe('SelectMenu remote results', () => {
 
         test('shows no results for an empty response', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                debounce: 0, getResults: () => ({ results: [] }),
+                debounce: 0,
+                getResults: () => ({ results: [] }),
             }).show());
             await expect(page.getByRole('status')).toHaveText('No results');
         });
@@ -138,12 +140,15 @@ test.describe('SelectMenu remote results', () => {
                 await page.evaluate(() => {
                     $.setProperty('#select', 'multiple', true);
                     UI.SelectMenu.init($.findOne('#select'), {
-                        closeOnSelect: false, debounce: 0, getResults: window.getResults,
+                        closeOnSelect: false,
+                        debounce: 0,
+                        getResults: window.getResults,
                     }).show();
                 });
                 await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
                 await page.evaluate(() => window.requests[0].resolve({ results: [
-                    { value: 'a', text: 'Apple' }, { value: 'b', text: 'Banana' },
+                    { value: 'a', text: 'Apple' },
+                    { value: 'b', text: 'Banana' },
                 ] }));
                 const search = page.getByRole('combobox');
                 await expect(page.getByRole('option')).toHaveCount(2);
@@ -169,7 +174,8 @@ test.describe('SelectMenu remote results', () => {
                 await page.evaluate((multiple) => {
                     $.setProperty('#select', 'multiple', multiple);
                     UI.SelectMenu.init($.findOne('#select'), {
-                        allowClear: true, getResults: window.getResults,
+                        allowClear: true,
+                        getResults: window.getResults,
                     }).setValue('a');
                 }, multiple);
                 const clear = page.getByRole('button', { name: 'Remove selection' });
@@ -191,7 +197,9 @@ test.describe('SelectMenu remote results', () => {
                 $.setProperty(node, 'multiple', true);
                 UI.SelectMenu.init(node, { getResults: window.getResults }).setValue([0, 2]);
                 window.requests[0].resolve({ results: [
-                    { value: 0, text: 'Zero' }, { value: 2, text: 'Two' }, { value: 3, text: 'Unused' },
+                    { value: 0, text: 'Zero' },
+                    { value: 2, text: 'Two' },
+                    { value: 3, text: 'Unused' },
                 ] });
             });
             await expect(page.locator('#select')).toHaveValues(['0', '2']);
@@ -204,7 +212,8 @@ test.describe('SelectMenu remote results', () => {
             await page.evaluate(() => {
                 $.setProperty($.findOne('#select option'), 'disabled', true);
                 UI.SelectMenu.init($.findOne('#select'), {
-                    getResults: window.getResults, debounce: 0,
+                    getResults: window.getResults,
+                    debounce: 0,
                 }).setValue('remote');
                 window.requests[0].resolve({ results: [{ value: 'remote', text: 'Remote', disabled: true }] });
             });
@@ -400,7 +409,8 @@ test.describe('SelectMenu remote results', () => {
         test('keeps the selected value lookup active when closing the search', async ({ page }) => {
             await page.evaluate(() => {
                 const component = UI.SelectMenu.init($.findOne('#select'), {
-                    getResults: window.getResults, debounce: 0,
+                    getResults: window.getResults,
+                    debounce: 0,
                 });
                 component.setValue('pear');
                 component.show();
@@ -439,7 +449,8 @@ test.describe('SelectMenu remote results', () => {
 
         test('aborts a pending search when the select becomes disabled', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }).show());
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => $.setProperty('#select', 'disabled', true));
@@ -449,7 +460,8 @@ test.describe('SelectMenu remote results', () => {
 
         test('cancels an active search and ignores its result', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }).show());
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => {
@@ -465,7 +477,8 @@ test.describe('SelectMenu remote results', () => {
 
         test('shows loading and prevents stale search responses from changing the lookup', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }));
             await page.getByRole('combobox').click();
             await expect(page.getByRole('status')).toHaveText('Loading..');
@@ -488,12 +501,15 @@ test.describe('SelectMenu remote results', () => {
             await page.evaluate(() => {
                 $.setProperty('#select', 'multiple', true);
                 UI.SelectMenu.init($.findOne('#select'), {
-                    closeOnSelect: false, debounce: 0, getResults: window.getResults,
+                    closeOnSelect: false,
+                    debounce: 0,
+                    getResults: window.getResults,
                 }).show();
             });
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => window.requests[0].resolve({ results: [
-                { value: 'a', text: 'Apple' }, { value: 'b', text: 'Banana' },
+                { value: 'a', text: 'Apple' },
+                { value: 'b', text: 'Banana' },
             ] }));
             const search = page.getByRole('combobox');
             await expect(page.getByRole('option')).toHaveCount(2);
@@ -505,7 +521,8 @@ test.describe('SelectMenu remote results', () => {
             await page.evaluate(() => {
                 window.requests[1].resolve({ results: [{ value: 'b', text: 'Old banana' }] });
                 window.requests[2].resolve({ results: [
-                    { value: 'd', text: 'Date' }, { value: 'b', text: 'Banana' },
+                    { value: 'd', text: 'Date' },
+                    { value: 'b', text: 'Banana' },
                 ] });
             });
             await expect(page.getByRole('option')).toHaveText(['Date', 'Banana']);
@@ -521,7 +538,8 @@ test.describe('SelectMenu remote results', () => {
             });
             await expect(page.getByRole('combobox')).toHaveText('New');
             await page.evaluate(() => window.requests[0].resolve({ results: [
-                { value: 'old', text: 'Old' }, { value: 'new', text: 'Stale label' },
+                { value: 'old', text: 'Old' },
+                { value: 'new', text: 'Stale label' },
             ] }));
             await expect(page.locator('#select')).toHaveValue('new');
             expect(await page.evaluate(() => $('#select').selectmenu('data').text)).toBe('New');
@@ -544,7 +562,8 @@ test.describe('SelectMenu remote results', () => {
 
         test('cancels searches and ignores callbacks after disposal', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }).show());
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => {
@@ -613,7 +632,8 @@ test.describe('SelectMenu remote results', () => {
     test.describe('pagination', () => {
         test('loads another page when the results are too short to scroll', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }).show());
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'x', text: 'Extra' }], showMore: true }));
@@ -632,7 +652,9 @@ test.describe('SelectMenu remote results', () => {
 
         test('paginates on scrolling and retains grouped and disabled results', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 0, maxHeight: '70px',
+                getResults: window.getResults,
+                debounce: 0,
+                maxHeight: '70px',
             }).show());
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
             await page.evaluate(() => window.requests[0].resolve({
@@ -669,7 +691,8 @@ test.describe('SelectMenu remote results', () => {
             ]) {
                 test(`stops automatic pagination after an ${name} page`, async ({ page }) => {
                     await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                        getResults: window.getResults, debounce: 0,
+                        getResults: window.getResults,
+                        debounce: 0,
                     }).show());
                     await page.clock.runFor(1);
                     await page.evaluate(() => window.requests[0].resolve({ results: [{ value: 'x', text: 'Extra' }], showMore: true }));
@@ -690,7 +713,9 @@ test.describe('SelectMenu remote results', () => {
 
         test.beforeEach(async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                getResults: window.getResults, debounce: 250, minSearch: 2,
+                getResults: window.getResults,
+                debounce: 250,
+                minSearch: 2,
             }).show());
         });
 

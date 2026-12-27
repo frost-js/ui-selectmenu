@@ -616,7 +616,8 @@ test.describe('SelectMenu', () => {
                     data: [
                         { value: 'a', text: 'Apple' },
                         { text: 'Other fruit', children: [
-                            { value: '001', text: 'Banana' }, { value: 0, text: 'Date' },
+                            { value: '001', text: 'Banana' },
+                            { value: 0, text: 'Date' },
                         ] },
                     ],
                 }).show();

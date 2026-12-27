@@ -215,7 +215,8 @@ test.describe('SelectMenu styles', () => {
                         $.setStyle('#host', 'width', '100px');
                         $.setProperty('#select', 'multiple', multiple);
                         UI.SelectMenu.init($.findOne('#select'), {
-                            fullWidth: true, appendTo: appended ? document.body : null,
+                            fullWidth: true,
+                            appendTo: appended ? document.body : null,
                         }).show();
                     }, { multiple, appended });
                     const menu = page.locator('.selectmenu-menu');
@@ -233,7 +234,8 @@ test.describe('SelectMenu styles', () => {
 
         test('wraps long results and constrains the scrollable menu', async ({ page }) => {
             await page.evaluate(() => UI.SelectMenu.init($.findOne('#select'), {
-                fullWidth: true, maxHeight: '70px',
+                fullWidth: true,
+                maxHeight: '70px',
                 data: Array.from({ length: 10 }, (_, value) => ({ value, text: `An unbroken label ${'x'.repeat(200)}` })),
             }).show());
             await expect(page.locator('.selectmenu-menu')).toHaveCSS('width', '260px');
@@ -463,8 +465,13 @@ test.describe('SelectMenu styles', () => {
                     $.before(node, host);
                     $.append(host, node);
                     UI.SelectMenu.init(node, {
-                        placement, position: 'center', fixed: true, spacing: 8, minContact: 20,
-                        fullWidth: true, appendTo: document.body,
+                        placement,
+                        position: 'center',
+                        fixed: true,
+                        spacing: 8,
+                        minContact: 20,
+                        fullWidth: true,
+                        appendTo: document.body,
                     }).show();
                 }, placement);
                 const menu = page.locator('.selectmenu-menu');
@@ -503,7 +510,11 @@ test.describe('SelectMenu styles', () => {
                 const node = $.findOne('#select');
                 $.setProperty(node, 'dir', 'rtl');
                 UI.SelectMenu.init(node, {
-                    placement: 'start', fixed: true, spacing: 8, fullWidth: true, appendTo: document.body,
+                    placement: 'start',
+                    fixed: true,
+                    spacing: 8,
+                    fullWidth: true,
+                    appendTo: document.body,
                 }).show();
             });
             const menu = await page.locator('.selectmenu-menu').boundingBox();
