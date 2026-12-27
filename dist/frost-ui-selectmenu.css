@@ -70,7 +70,7 @@
   z-index: 1;
   display: block;
   cursor: inherit;
-  border-inline-start-color: rgb(from currentcolor r g b/0.25);
+  border-inline-start-color: rgb(from currentcolor r g b / 0.25);
 }
 .selectmenu-multi .btn-close {
   flex-shrink: 0;
