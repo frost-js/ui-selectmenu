@@ -13,6 +13,7 @@
   transform: translateY(-50%);
 }
 .selectmenu-container .btn-close::before {
+  -webkit-mask-size: 0.75em;
   mask-size: 0.75em;
 }
 
@@ -31,8 +32,11 @@
   margin-inline-start: 0.5em;
   content: "";
   background-color: currentcolor;
+  -webkit-mask-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%230008' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
   mask-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%230008' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
+  -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+  -webkit-mask-size: 16px 12px;
   mask-size: 16px 12px;
 }
 .selectmenu-toggle:not(:disabled) {
