@@ -540,6 +540,23 @@ test.describe('SelectMenu', () => {
     });
 
     test.describe('user events', () => {
+        test('binds local search callbacks to the control and protects the original labels', async ({ page }) => {
+            await page.evaluate(() => {
+                const control = UI.SelectMenu.init($.findOne('#select'), {
+                    isMatch(item, term) {
+                        item.text = 'Changed';
+                        return this === control && term === 'fruit' && !item.disabled;
+                    },
+                    sortResults(a, b, term) {
+                        return this === control && term === 'fruit' ? b.text.localeCompare(a.text) : 0;
+                    },
+                });
+                control.show();
+            });
+            await page.getByRole('searchbox').fill('fruit');
+            await expect(page.getByRole('option')).toHaveText(['Banana', 'Apple']);
+        });
+
         test('does not emit a change when selecting the same single value', async ({ page }) => {
             await page.evaluate(() => {
                 window.changes = 0;

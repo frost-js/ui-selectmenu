@@ -435,6 +435,16 @@ test.describe('SelectMenu remote results', () => {
             expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
         });
 
+        test('keeps a known value selected by an abort listener during a clear', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.SelectMenu.init($.findOne('#select'), { getResults: window.getResults });
+                component.setValue('old');
+                window.requests[0].request.signal.addEventListener('abort', () => component.setValue('a'));
+                component.setValue(null);
+            });
+            await expect(page.locator('#select')).toHaveValue('a');
+        });
+
         test('keeps a newer value lookup started by an abort listener', async ({ page }) => {
             await page.evaluate(() => {
                 const component = UI.SelectMenu.init($.findOne('#select'), { getResults: window.getResults });

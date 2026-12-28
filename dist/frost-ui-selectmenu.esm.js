@@ -255,6 +255,7 @@ var SelectMenu = class extends BaseComponent {
 	#toggle = null;
 	#transitionId = 0;
 	#value = null;
+	#valueChangeId = 0;
 	#valueRequest = new ProviderRequest();
 	/**
 	* Creates a SelectMenu.
@@ -452,14 +453,17 @@ var SelectMenu = class extends BaseComponent {
 	#cancelSearch() {
 		this.#loadResults?.cancel();
 		this.#loading = false;
-		return this.#request.cancel() && Boolean(this.node && !this.#disposing);
+		this.#request.cancel();
+		return Boolean(this.node && !this.#disposing && !this.#loading);
 	}
 	/**
 	* Cancels a pending value lookup and invalidates its response.
-	* @returns {boolean} Whether cancellation left the component active without a newer request.
+	* @returns {boolean} Whether this value change is still current.
 	*/
 	#cancelValueRequest() {
-		return this.#valueRequest.cancel() && Boolean(this.node && !this.#disposing);
+		const id = ++this.#valueChangeId;
+		this.#valueRequest.cancel();
+		return Boolean(this.node && !this.#disposing && id === this.#valueChangeId);
 	}
 	/**
 	* Clears result nodes and their active descendant references.
@@ -677,9 +681,14 @@ var SelectMenu = class extends BaseComponent {
 	*/
 	#getLocalResults(term) {
 		if (!term) return this.#data;
-		const items = flattenItems(this.#data);
-		if (menuSearch.usesDefaults(this.options)) return menuSearch.search(items, term);
-		return items.filter((item) => this.options.isMatch.call(this, cloneItem(item), term)).sort((a, b) => this.options.sortResults.call(this, cloneItem(a), cloneItem(b), term));
+		return menuSearch.search(flattenItems(this.#data), term, this, {
+			isMatch(item) {
+				return this.options.isMatch.call(this, cloneItem(item), term);
+			},
+			sortResults(a, b) {
+				return this.options.sortResults.call(this, cloneItem(a), cloneItem(b), term);
+			}
+		});
 	}
 	/**
 	* Retains the first authored option for each value without replacing provider metadata.
