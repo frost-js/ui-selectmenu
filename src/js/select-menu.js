@@ -59,6 +59,7 @@ const ariaAttributes = [
 
 /**
  * @callback SelectMenuGetResultsCallback
+ * @this {SelectMenu}
  * @param {SelectMenuRequest} request The search or value request.
  * @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
  */
@@ -832,7 +833,7 @@ export default class SelectMenu extends BaseComponent {
     #fetchResults(request, focusedValue) {
         const items = this.#activeItems;
         this.#request.run(
-            (signal) => this.options.getResults({ ...request, signal }),
+            (signal) => this.options.getResults.call(this, { ...request, signal }),
             (response, signal) => {
                 this.#loading = false;
                 $.remove($.children(this.#itemsList, '[role="status"]'));
@@ -987,7 +988,7 @@ export default class SelectMenu extends BaseComponent {
 
         const requested = this.#multiple ? values : values[0] ?? null;
         this.#valueRequest.run(
-            (signal) => this.options.getResults({ value: requested, signal }),
+            (signal) => this.options.getResults.call(this, { value: requested, signal }),
             (response) => {
                 // Failed lookups leave the existing selection intact.
                 if (validResults(response?.results)) {

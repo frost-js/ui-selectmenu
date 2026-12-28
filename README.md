@@ -220,7 +220,7 @@ Default matching normalizes both the search term and item labels for case and ac
 
 ### Asynchronous search, values, and pagination
 
-`getResults(request)` returns `{ results: items, showMore?: boolean }` or a promise for that object. Searches and selected value lookups each receive a fresh `AbortSignal`.
+`getResults(request)` returns `{ results: items, showMore?: boolean }` or a promise for that object. Searches and selected value lookups each receive a fresh `AbortSignal`. For both operations, ordinary functions run with the SelectMenu instance as `this`. Use `this.options` to read the component settings.
 
 | Request | Meaning |
 | --- | --- |

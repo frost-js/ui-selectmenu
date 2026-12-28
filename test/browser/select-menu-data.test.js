@@ -23,6 +23,23 @@ test.describe('SelectMenu remote results', () => {
         });
     });
 
+    test('binds search and value providers to the component', async ({ page }) => {
+        await page.evaluate(() => {
+            const input = $.findOne('#select');
+            window.contexts = [];
+            const component = UI.SelectMenu.init(input, {
+                debounce: 0,
+                getResults(request) {
+                    window.contexts.push([request.value ?? 'search', this === UI.SelectMenu.getInstance(input)]);
+                    return window.getResults(request);
+                },
+            });
+            component.setValue('pear');
+            component.show();
+        });
+        await expect.poll(() => page.evaluate(() => window.contexts)).toEqual([['pear', true], ['search', true]]);
+    });
+
     test('reports a renderer failure without partial results or a loading error', async ({ page }) => {
         await page.evaluate(() => {
             const node = document.querySelector('#select');

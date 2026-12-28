@@ -113,6 +113,7 @@ var ariaAttributes = [
 /** @typedef {(SelectMenuResults|PromiseLike<SelectMenuResults>) & {cancel?: () => void}} SelectMenuPendingResults */
 /**
 * @callback SelectMenuGetResultsCallback
+* @this {SelectMenu}
 * @param {SelectMenuRequest} request The search or value request.
 * @returns {SelectMenuPendingResults} Results or a promise, optionally exposing a cancel method.
 */
@@ -636,7 +637,7 @@ var SelectMenu = class extends BaseComponent {
 	*/
 	#fetchResults(request, focusedValue) {
 		const items = this.#activeItems;
-		this.#request.run((signal) => this.options.getResults({
+		this.#request.run((signal) => this.options.getResults.call(this, {
 			...request,
 			signal
 		}), (response, signal) => {
@@ -745,7 +746,7 @@ var SelectMenu = class extends BaseComponent {
 			return;
 		}
 		const requested = this.#multiple ? values : values[0] ?? null;
-		this.#valueRequest.run((signal) => this.options.getResults({
+		this.#valueRequest.run((signal) => this.options.getResults.call(this, {
 			value: requested,
 			signal
 		}), (response) => {
